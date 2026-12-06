@@ -25,16 +25,18 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
 
     @Override
     public int insertar(Usuario u) throws DAOException {
+        validarUsuario(u, false);
+        validarContrasena(u.getContraseña());
         String sql = "INSERT INTO usuarios (id_usuario, nombre, correo, contrasena_hash, id_rol, activo) "
                    + "SELECT ?, ?, ?, ?, id_rol, ? FROM roles WHERE nombre = ?";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setInt(1, u.getId());
-            ps.setString(2, u.getNombre());
-            ps.setString(3, u.getCorreo());
+            ps.setString(2, u.getNombre().trim());
+            ps.setString(3, u.getCorreo().trim());
             ps.setString(4, hash(u.getContraseña()));
             ps.setBoolean(5, u.isEstado());
-            ps.setString(6, u.getRol());
+            ps.setString(6, u.getRol().trim());
             if (ps.executeUpdate() == 0) {
                 throw new DAOException("El rol '" + u.getRol() + "' no existe.");
             }
@@ -47,13 +49,14 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
     /** Actualiza los datos del usuario. La contraseña se cambia con cambiarContrasena(). */
     @Override
     public boolean actualizar(Usuario u) throws DAOException {
+        validarUsuario(u, true);
         String sql = "UPDATE usuarios SET nombre = ?, correo = ?, id_rol = (SELECT id_rol FROM roles WHERE nombre = ?), "
                    + "activo = ? WHERE id_usuario = ?";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, u.getNombre());
-            ps.setString(2, u.getCorreo());
-            ps.setString(3, u.getRol());
+            ps.setString(1, u.getNombre().trim());
+            ps.setString(2, u.getCorreo().trim());
+            ps.setString(3, u.getRol().trim());
             ps.setBoolean(4, u.isEstado());
             ps.setInt(5, u.getId());
             return ps.executeUpdate() > 0;
@@ -63,6 +66,10 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
     }
 
     public boolean cambiarContrasena(int idUsuario, String nuevaContrasena) throws DAOException {
+        if (idUsuario <= 0) {
+            throw new DAOException("El ID de usuario debe ser mayor a cero.");
+        }
+        validarContrasena(nuevaContrasena);
         String sql = "UPDATE usuarios SET contrasena_hash = ? WHERE id_usuario = ?";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
@@ -77,6 +84,9 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
     /** Eliminación lógica: el usuario queda inactivo para no perder el historial. */
     @Override
     public boolean eliminar(int id) throws DAOException {
+        if (id <= 0) {
+            throw new DAOException("El ID de usuario debe ser mayor a cero.");
+        }
         String sql = "UPDATE usuarios SET activo = 0 WHERE id_usuario = ?";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
@@ -89,6 +99,9 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
 
     @Override
     public Usuario buscarPorId(int id) throws DAOException {
+        if (id <= 0) {
+            throw new DAOException("El ID de usuario debe ser mayor a cero.");
+        }
         List<Usuario> r = consultar(SELECT_BASE + "WHERE u.id_usuario = ?", id);
         return r.isEmpty() ? null : r.get(0);
     }
@@ -99,7 +112,10 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
     }
 
     public List<Usuario> listarPorRol(String rol) throws DAOException {
-        return consultar(SELECT_BASE + "WHERE r.nombre = ? ORDER BY u.nombre", rol);
+        if (rol == null || rol.isBlank()) {
+            throw new DAOException("El rol es obligatorio para filtrar usuarios.");
+        }
+        return consultar(SELECT_BASE + "WHERE r.nombre = ? ORDER BY u.nombre", rol.trim());
     }
 
     /**
@@ -107,9 +123,36 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
      * y está activo; si no, devuelve null.
      */
     public Usuario autenticar(String correo, String contrasena) throws DAOException {
+        if (correo == null || correo.isBlank() || contrasena == null || contrasena.isEmpty()) {
+            throw new DAOException("Debe ingresar correo y contraseña.");
+        }
         List<Usuario> r = consultar(SELECT_BASE + "WHERE u.correo = ? AND u.contrasena_hash = ? AND u.activo = 1",
-                correo, hash(contrasena));
+                correo.trim(), hash(contrasena));
         return r.isEmpty() ? null : r.get(0);
+    }
+
+    private void validarUsuario(Usuario u, boolean requiereId) throws DAOException {
+        if (u == null) {
+            throw new DAOException("El usuario no puede ser nulo.");
+        }
+        if (requiereId && u.getId() <= 0) {
+            throw new DAOException("El ID del usuario debe ser mayor a cero.");
+        }
+        if (u.getNombre() == null || u.getNombre().isBlank()) {
+            throw new DAOException("El nombre del usuario es obligatorio.");
+        }
+        if (u.getCorreo() == null || u.getCorreo().isBlank()) {
+            throw new DAOException("El correo del usuario es obligatorio.");
+        }
+        if (u.getRol() == null || u.getRol().isBlank()) {
+            throw new DAOException("El rol del usuario es obligatorio.");
+        }
+    }
+
+    private void validarContrasena(String contrasena) throws DAOException {
+        if (contrasena == null || contrasena.isBlank()) {
+            throw new DAOException("La contraseña no puede estar vacía.");
+        }
     }
 
     private List<Usuario> consultar(String sql, Object... params) throws DAOException {
