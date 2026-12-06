@@ -7,6 +7,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Punto único para obtener conexiones JDBC a la base de datos smartorder_db.
@@ -20,6 +22,7 @@ import java.util.Properties;
  */
 public final class ConexionBD {
 
+    private static final Logger LOG = Logger.getLogger(ConexionBD.class.getName());
     private static final String URL;
     private static final String USUARIO;
     private static final String CONTRASENA;
@@ -30,10 +33,10 @@ public final class ConexionBD {
             if (in != null) {
                 props.load(in);
             } else {
-                System.err.println("No se encontró /db.properties en el classpath.");
+                LOG.warning("No se encontró /db.properties en el classpath; usando valores por defecto.");
             }
         } catch (IOException e) {
-            System.err.println("Error al leer db.properties: " + e.getMessage());
+            LOG.log(Level.SEVERE, "Error al leer db.properties", e);
         }
         URL = props.getProperty(
                 "db.url",
@@ -43,12 +46,14 @@ public final class ConexionBD {
         CONTRASENA = props.getProperty("db.contrasena", "").trim();
     }
 
-    private ConexionBD() { }
+    private ConexionBD() {
+    }
 
     public static Connection getConexion() throws DAOException {
         try {
             return DriverManager.getConnection(URL, USUARIO, CONTRASENA);
         } catch (SQLException e) {
+            LOG.log(Level.SEVERE, "Fallo al abrir conexión JDBC hacia: " + URL, e);
             throw new DAOException("No se pudo conectar a la base de datos: " + e.getMessage(), e);
         }
     }
@@ -57,7 +62,7 @@ public final class ConexionBD {
         try (Connection con = getConexion()) {
             return con.isValid(3);
         } catch (DAOException | SQLException e) {
-            System.err.println(e.getMessage());
+            LOG.log(Level.WARNING, "Prueba de conexión a la base de datos fallida", e);
             return false;
         }
     }
