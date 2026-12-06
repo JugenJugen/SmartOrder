@@ -8,18 +8,16 @@ package com.mycompany.smartorder.view;
  *
  * @author angel
  */
-import com.mycompany.smartorder.model.DetallePedido;
-import com.mycompany.smartorder.model.Mesa;
-import com.mycompany.smartorder.model.Pedido;
+import com.mycompany.smartorder.controller.PedidoClienteController;
 import java.awt.*;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.LineBorder;
 import javax.swing.table.DefaultTableModel;
-import com.mycompany.smartorder.dao.PedidoDAO;
-import com.mycompany.smartorder.excepciones.DAOException;
-import com.mycompany.smartorder.model.GestorPedidos;
+import com.mycompany.smartorder.excepciones.ConexionException;
+import java.util.ArrayList;
+import java.util.Map;
 
 public class FormPedido extends JFrame {
 
@@ -30,6 +28,9 @@ public class FormPedido extends JFrame {
     private static final Color TEXT_PRIMARY = new Color(240, 243, 248);
     private static final Color TEXT_MUTED = new Color(165, 174, 190);
     private static final Color BORDER_COLOR = new Color(62, 70, 88);
+
+    private PedidoClienteController controlador;
+    private final List pedidosCache = new ArrayList();
 
     private JTextField txtBuscarId;
     private JComboBox<String> cmbFiltroMesa;
@@ -56,6 +57,28 @@ public class FormPedido extends JFrame {
         initComponents();
         cargarFiltrosMesa();
         cargarPedidos();
+
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                cerrarConexion();
+            }
+        });
+    }
+
+    private synchronized PedidoClienteController obtenerControlador() throws ConexionException {
+        if (controlador == null) {
+            controlador = new PedidoClienteController("localhost", 5555, "SEGUIMIENTO", 1);
+            controlador.setOnEvento(ev -> SwingUtilities.invokeLater(this::cargarPedidos));
+        }
+        return controlador;
+    }
+
+    private synchronized void cerrarConexion() {
+        if (controlador != null) {
+            controlador.cerrar();
+            controlador = null;
+        }
     }
 
     private void initComponents() {
@@ -64,7 +87,6 @@ public class FormPedido extends JFrame {
         root.setBorder(new EmptyBorder(18, 20, 18, 20));
         setContentPane(root);
 
-        // Encabezado
         JPanel header = new JPanel(new BorderLayout(12, 8));
         header.setBackground(BG_CARD);
         header.setBorder(BorderFactory.createCompoundBorder(
@@ -94,11 +116,9 @@ public class FormPedido extends JFrame {
         header.add(btnActualizar, BorderLayout.EAST);
         root.add(header, BorderLayout.NORTH);
 
-        // Panel central dividido: izquierda tabla/filtros, derecha detalle + barra de progreso
         JPanel centerPanel = new JPanel(new GridLayout(1, 2, 16, 0));
         centerPanel.setOpaque(false);
 
-        // --- IZQUIERDA: Filtros + Tabla ---
         JPanel leftCard = new JPanel(new BorderLayout(10, 12));
         leftCard.setBackground(BG_CARD);
         leftCard.setBorder(BorderFactory.createCompoundBorder(
@@ -121,7 +141,7 @@ public class FormPedido extends JFrame {
         estilizarCombo(cmbFiltroEstado);
 
         JButton btnFiltrar = crearBoton("Filtrar", BG_INPUT, TEXT_PRIMARY);
-        btnFiltrar.addActionListener(e -> cargarPedidos());
+        btnFiltrar.addActionListener(e -> aplicarFiltrosATabla());
 
         filterPanel.add(crearEtiqueta("ID:"));
         filterPanel.add(txtBuscarId);
@@ -163,7 +183,6 @@ public class FormPedido extends JFrame {
         leftCard.add(filterPanel, BorderLayout.NORTH);
         leftCard.add(scrollTabla, BorderLayout.CENTER);
 
-        // --- DERECHA: Progreso visual, detalle y pago simulado ---
         JPanel rightCard = new JPanel(new BorderLayout(10, 12));
         rightCard.setBackground(BG_CARD);
         rightCard.setBorder(BorderFactory.createCompoundBorder(
@@ -210,7 +229,6 @@ public class FormPedido extends JFrame {
         JScrollPane scrollDetalle = new JScrollPane(txtDetalleOrden);
         scrollDetalle.setBorder(new LineBorder(BORDER_COLOR, 1));
 
-        // Panel inferior de Pago Simulado (Requerimiento Sec. 5)
         JPanel pagoPanel = new JPanel(new GridLayout(3, 1, 6, 6));
         pagoPanel.setBackground(BG_INPUT);
         pagoPanel.setBorder(BorderFactory.createCompoundBorder(
@@ -255,45 +273,91 @@ public class FormPedido extends JFrame {
         cmbFiltroMesa.removeAllItems();
         cmbFiltroMesa.addItem("Todas");
         cmbFiltroMesa.addItem("Para llevar / Barra");
-        List<Mesa> mesas = FormAdmin.getMesas();
-        if (mesas != null) {
-            for (Mesa m : mesas) {
-                cmbFiltroMesa.addItem("Mesa #" + m.getNumeroMesa());
+
+        new SwingWorker<List, Void>() {
+            @Override
+            protected List doInBackground() throws Exception {
+                return obtenerControlador().obtenerMesas();
             }
-        }
+
+            @Override
+            protected void done() {
+                try {
+                    Object raw = get();
+                    if (raw instanceof List) {
+                        for (Object obj : (List) raw) {
+                            if (obj instanceof Map) {
+                                Map m = (Map) obj;
+                                Object numObj = m.get("numero");
+                                if (numObj instanceof Number) {
+                                    cmbFiltroMesa.addItem("Mesa #" + ((Number) numObj).intValue());
+                                }
+                            } else if (obj != null) {
+                                try {
+                                    java.lang.reflect.Method met = obj.getClass().getMethod("getNumeroMesa");
+                                    Object val = met.invoke(obj);
+                                    if (val instanceof Number) {
+                                        cmbFiltroMesa.addItem("Mesa #" + ((Number) val).intValue());
+                                    }
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }.execute();
     }
 
-    private List<Pedido> obtenerListaPedidos() {
-        try {
-            List<Pedido> desdeBD = new PedidoDAO().listarTodos();
-            if (desdeBD != null && !desdeBD.isEmpty()) {
-                return desdeBD;
-            }
-        } catch (DAOException ex) {
-            // Si no hay BD activa, usa la lista compartida en memoria
-        }
-        return GestorPedidos.getPedidos();
-    }
-
-    private Pedido buscarPedidoPorId(int id) {
-        List<Pedido> pedidos = obtenerListaPedidos();
-        if (pedidos == null) {
-            return null;
-        }
-        for (Pedido p : pedidos) {
-            if (p.getId() == id) {
-                return p;
+    private Map buscarPedidoPorId(int id) {
+        for (Object obj : pedidosCache) {
+            if (obj instanceof Map) {
+                Map p = (Map) obj;
+                int pid = (p.get("id") instanceof Number) ? ((Number) p.get("id")).intValue() : 0;
+                if (pid == id) {
+                    return p;
+                }
             }
         }
         return null;
     }
 
     private void cargarPedidos() {
+        new SwingWorker<List, Void>() {
+            @Override
+            protected List doInBackground() throws Exception {
+                return obtenerControlador().listarPedidos();
+            }
+
+            @Override
+            protected void done() {
+                pedidosCache.clear();
+                try {
+                    Object raw = get();
+                    if (raw instanceof List) {
+                        for (Object item : (List) raw) {
+                            if (item instanceof Map) {
+                                pedidosCache.add(item);
+                            }
+                        }
+                    }
+                } catch (Exception ex) {
+                    Throwable causa = (ex.getCause() != null) ? ex.getCause() : ex;
+                    JOptionPane.showMessageDialog(
+                            FormPedido.this,
+                            "No se pudieron consultar los pedidos desde el servidor:\n" + causa.getMessage(),
+                            "Error de comunicación",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                }
+                aplicarFiltrosATabla();
+            }
+        }.execute();
+    }
+
+    private void aplicarFiltrosATabla() {
         modeloTabla.setRowCount(0);
-        List<Pedido> pedidos = obtenerListaPedidos();
-        if (pedidos == null) {
-            return;
-        }
 
         String textoId = (txtBuscarId != null) ? txtBuscarId.getText().trim() : "";
         String filtroMesa = (cmbFiltroMesa != null && cmbFiltroMesa.getSelectedItem() != null)
@@ -301,34 +365,41 @@ public class FormPedido extends JFrame {
         String filtroEstado = (cmbFiltroEstado != null && cmbFiltroEstado.getSelectedItem() != null)
                 ? cmbFiltroEstado.getSelectedItem().toString() : "Todos";
 
-        for (Pedido p : pedidos) {
-            if (!textoId.isEmpty() && !String.valueOf(p.getId()).equals(textoId)) {
+        for (Object obj : pedidosCache) {
+            if (!(obj instanceof Map)) {
+                continue;
+            }
+            Map p = (Map) obj;
+            int id = (p.get("id") instanceof Number) ? ((Number) p.get("id")).intValue() : 0;
+
+            if (!textoId.isEmpty() && !String.valueOf(id).equals(textoId)) {
                 continue;
             }
 
-            String ubicacion = (p.getMesa() != null)
-                    ? "Mesa #" + p.getMesa().getNumeroMesa()
-                    : "Para llevar / Barra";
+            int numMesa = (p.get("mesa") instanceof Number) ? ((Number) p.get("mesa")).intValue() : 0;
+            String ubicacion = (numMesa > 0) ? "Mesa #" + numMesa : "Para llevar / Barra";
 
             if (!"Todas".equals(filtroMesa) && !ubicacion.equalsIgnoreCase(filtroMesa)) {
                 continue;
             }
 
-            String estado = (p.getEstado() != null && !p.getEstado().isBlank())
-                    ? p.getEstado() : "Recibido";
+            String estado = (p.get("estado") != null && !String.valueOf(p.get("estado")).isBlank())
+                    ? String.valueOf(p.get("estado")).trim() : "Recibido";
 
             if (!"Todos".equals(filtroEstado) && !estado.equalsIgnoreCase(filtroEstado)) {
                 continue;
             }
 
-            String modalidad = (p.getTipoPedido() != null && !p.getTipoPedido().isBlank())
-                    ? p.getTipoPedido()
-                    : (p.getMesa() != null ? "Local" : "Para llevar");
+            String modalidad = (p.get("tipoPedido") != null && !String.valueOf(p.get("tipoPedido")).isBlank())
+                    ? String.valueOf(p.get("tipoPedido")).trim()
+                    : (numMesa > 0 ? "Local" : "Para llevar");
 
-            double total = (p.getTotal() > 0) ? p.getTotal() : calcularTotal(p);
+            double total = (p.get("total") instanceof Number)
+                    ? ((Number) p.get("total")).doubleValue()
+                    : calcularTotalDesdeMapa(p);
 
             modeloTabla.addRow(new Object[]{
-                p.getId(),
+                id,
                 ubicacion,
                 modalidad,
                 estado,
@@ -344,17 +415,20 @@ public class FormPedido extends JFrame {
         }
 
         int idPedido = Integer.parseInt(modeloTabla.getValueAt(fila, 0).toString());
-        Pedido seleccionado = buscarPedidoPorId(idPedido);
+        Map seleccionado = buscarPedidoPorId(idPedido);
         if (seleccionado == null) {
             return;
         }
 
-        String estado = (seleccionado.getEstado() != null) ? seleccionado.getEstado() : "Recibido";
-        String ubicacion = (seleccionado.getMesa() != null)
-                ? "Mesa #" + seleccionado.getMesa().getNumeroMesa() + " (Consumo en local)"
+        String estado = (seleccionado.get("estado") != null)
+                ? String.valueOf(seleccionado.get("estado")).trim() : "Recibido";
+        int numMesa = (seleccionado.get("mesa") instanceof Number)
+                ? ((Number) seleccionado.get("mesa")).intValue() : 0;
+        String ubicacion = (numMesa > 0)
+                ? "Mesa #" + numMesa + " (Consumo en local)"
                 : "Barra / Para llevar";
 
-        lblPedidoSeleccionado.setText("Orden #" + seleccionado.getId());
+        lblPedidoSeleccionado.setText("Orden #" + idPedido);
         lblEstadoBadge.setText("Estado actual: " + estado.toUpperCase());
         lblModalidadMesa.setText("Ubicación: " + ubicacion);
         actualizarBarraProgreso(estado);
@@ -362,19 +436,40 @@ public class FormPedido extends JFrame {
         StringBuilder sb = new StringBuilder();
         sb.append("DETALLE DE PRODUCTOS\n");
         sb.append("--------------------------------------------------\n");
-        if (seleccionado.getDetalles() != null && !seleccionado.getDetalles().isEmpty()) {
-            for (DetallePedido d : seleccionado.getDetalles()) {
-                String nombreProd = (d.getProducto() != null) ? d.getProducto().getNombre() : "Producto";
-                sb.append(String.format("• %dx %s  (₡%.2f)\n",
-                        d.getCantidad(), nombreProd, d.getSubtotal()));
+
+        Object itemsObj = seleccionado.get("items");
+        if (!(itemsObj instanceof List)) {
+            itemsObj = seleccionado.get("detalles");
+        }
+
+        if (itemsObj instanceof List && !((List) itemsObj).isEmpty()) {
+            for (Object item : (List) itemsObj) {
+                if (item instanceof Map) {
+                    Map d = (Map) item;
+                    Object prodObj = d.get("producto") != null ? d.get("producto") : d.get("nombre");
+                    String nombreProd = prodObj != null ? String.valueOf(prodObj) : "Producto";
+                    int cantidad = (d.get("cantidad") instanceof Number) ? ((Number) d.get("cantidad")).intValue() : 1;
+                    double precio = (d.get("precio") instanceof Number) ? ((Number) d.get("precio")).doubleValue() : 0.0;
+                    double subtotal = (d.get("subtotal") instanceof Number)
+                            ? ((Number) d.get("subtotal")).doubleValue()
+                            : (precio * cantidad);
+                    sb.append(String.format("• %dx %s  (₡%.2f)\n", cantidad, nombreProd, subtotal));
+                }
             }
         } else {
             sb.append("Sin líneas de detalle registradas.\n");
         }
+
+        Object obs = seleccionado.get("observacion");
+        if (obs != null && !String.valueOf(obs).isBlank()) {
+            sb.append("\nObservación: ").append(String.valueOf(obs).trim()).append("\n");
+        }
         sb.append("--------------------------------------------------\n");
         txtDetalleOrden.setText(sb.toString());
 
-        double total = (seleccionado.getTotal() > 0) ? seleccionado.getTotal() : calcularTotal(seleccionado);
+        double total = (seleccionado.get("total") instanceof Number)
+                ? ((Number) seleccionado.get("total")).doubleValue()
+                : calcularTotalDesdeMapa(seleccionado);
         lblTotalPedido.setText(String.format("Total a pagar: ₡%.2f", total));
         lblEstadoPago.setText("Estado de pago: Pendiente de confirmación");
     }
@@ -384,7 +479,7 @@ public class FormPedido extends JFrame {
             barraProgreso.setValue(25);
             barraProgreso.setForeground(ACCENT_ORANGE);
             barraProgreso.setString("25% - Recibido en cocina");
-        } else if ("En preparación".equalsIgnoreCase(estado)) {
+        } else if ("En preparación".equalsIgnoreCase(estado) || "En preparacion".equalsIgnoreCase(estado)) {
             barraProgreso.setValue(60);
             barraProgreso.setForeground(ACCENT_ORANGE);
             barraProgreso.setString("60% - En preparación");
@@ -422,11 +517,24 @@ public class FormPedido extends JFrame {
                 "Pago Confirmado", JOptionPane.INFORMATION_MESSAGE);
     }
 
-    private double calcularTotal(Pedido p) {
+    private double calcularTotalDesdeMapa(Map p) {
         double suma = 0.0;
-        if (p.getDetalles() != null) {
-            for (DetallePedido d : p.getDetalles()) {
-                suma += d.getSubtotal();
+        Object itemsObj = p.get("items");
+        if (!(itemsObj instanceof List)) {
+            itemsObj = p.get("detalles");
+        }
+        if (itemsObj instanceof List) {
+            for (Object item : (List) itemsObj) {
+                if (item instanceof Map) {
+                    Map d = (Map) item;
+                    if (d.get("subtotal") instanceof Number) {
+                        suma += ((Number) d.get("subtotal")).doubleValue();
+                    } else {
+                        int cantidad = (d.get("cantidad") instanceof Number) ? ((Number) d.get("cantidad")).intValue() : 1;
+                        double precio = (d.get("precio") instanceof Number) ? ((Number) d.get("precio")).doubleValue() : 0.0;
+                        suma += (precio * cantidad);
+                    }
+                }
             }
         }
         return suma;

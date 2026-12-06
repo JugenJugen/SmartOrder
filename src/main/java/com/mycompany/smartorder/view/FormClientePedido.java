@@ -10,8 +10,6 @@ package com.mycompany.smartorder.view;
  */
 import com.mycompany.smartorder.client.Response;
 import com.mycompany.smartorder.controller.PedidoClienteController;
-import com.mycompany.smartorder.dao.MesaDAO;
-import com.mycompany.smartorder.dao.ProductoDAO;
 import com.mycompany.smartorder.model.*;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
@@ -22,9 +20,6 @@ import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 
 public class FormClientePedido extends JFrame {
-
-    private final ProductoDAO productoDAO = new ProductoDAO();
-    private final MesaDAO mesaDAO = new MesaDAO();
 
     private JTable tablaResumen;
     private DefaultTableModel modeloResumen;
@@ -44,6 +39,10 @@ public class FormClientePedido extends JFrame {
     private PedidoClienteController controlador;
 
     public FormClientePedido() {
+        this("MESA", 1);
+    }
+
+    public FormClientePedido(String tipoInicial, int numeroInicial) {
         setTitle("SmartOrder - Vista de Clientes / Toma de Pedidos");
         setSize(1050, 770);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -219,22 +218,26 @@ public class FormClientePedido extends JFrame {
             }
         });
 
-        cargarCatalogoYMesasDesdeBD();
-        conectarPunto("MESA", 1);
+        conectarPunto(tipoInicial, numeroInicial);
     }
 
-    private void cargarCatalogoYMesasDesdeBD() {
+    private void cargarCatalogoYMesasDesdeServidor() {
+        if (controlador == null) {
+            return;
+        }
         int numeroActual = obtenerMesaActual().getNumeroMesa();
+
         new SwingWorker<Void, Void>() {
-            private List<Mesa> mesasBD;
-            private List<Producto> productosBD;
+            private List<Mesa> mesasSrv;
+            private List<Producto> productosSrv;
             private Exception error;
 
             @Override
             protected Void doInBackground() {
                 try {
-                    mesasBD = mesaDAO.listar();
-                    productosBD = productoDAO.listarDisponibles();
+                    // Implementa estos métodos en PedidoClienteController para consultar al servidor por socket
+                    mesasSrv = controlador.obtenerMesas();
+                    productosSrv = controlador.obtenerProductosDisponibles();
                 } catch (Exception ex) {
                     error = ex;
                 }
@@ -246,15 +249,15 @@ public class FormClientePedido extends JFrame {
                 if (error != null) {
                     JOptionPane.showMessageDialog(
                             FormClientePedido.this,
-                            "No se pudo cargar el menú/mesas desde SQL Server:\n" + error.getMessage(),
-                            "Error de base de datos",
+                            "No se pudo cargar el menú/mesas desde el servidor:\n" + error.getMessage(),
+                            "Error de comunicación",
                             JOptionPane.ERROR_MESSAGE
                     );
                     return;
                 }
 
-                if (mesasBD != null && !mesasBD.isEmpty()) {
-                    mesasDisponibles = mesasBD;
+                if (mesasSrv != null && !mesasSrv.isEmpty()) {
+                    mesasDisponibles = mesasSrv;
                     mesaSeleccionadaIndex = 0;
                     for (int i = 0; i < mesasDisponibles.size(); i++) {
                         if (mesasDisponibles.get(i).getNumeroMesa() == numeroActual) {
@@ -270,8 +273,8 @@ public class FormClientePedido extends JFrame {
                     String catNombre = ordenCategorias[i];
                     DefaultTableModel modelo = modelosCategorias.get(i);
                     modelo.setRowCount(0);
-                    if (productosBD != null) {
-                        for (Producto p : productosBD) {
+                    if (productosSrv != null) {
+                        for (Producto p : productosSrv) {
                             String catProd = (p.getCategoria() != null) ? p.getCategoria().getNombre() : "";
                             if (catProd.equalsIgnoreCase(catNombre)) {
                                 modelo.addRow(new Object[]{
@@ -375,9 +378,9 @@ public class FormClientePedido extends JFrame {
                     txtObservacion.setText("");
                     cmbTipoPedido.setSelectedIndex(0);
                     actualizarTablaResumen();
-                    cargarCatalogoYMesasDesdeBD();
+                    cargarCatalogoYMesasDesdeServidor();
                     JOptionPane.showMessageDialog(FormClientePedido.this,
-                            "Pedido #" + id + " (" + tipoPedido + ") guardado en BD y enviado a cocina para la Mesa #"
+                            "Pedido #" + id + " (" + tipoPedido + ") guardado y enviado a cocina para la Mesa #"
                                     + mesaActual.getNumeroMesa() + ".",
                             "Enviado", JOptionPane.INFORMATION_MESSAGE);
                 } catch (Exception ex) {
@@ -528,8 +531,7 @@ public class FormClientePedido extends JFrame {
         String tipo = args.length > 0 ? args[0] : "MESA";
         int numero = args.length > 1 ? Integer.parseInt(args[1]) : 1;
         SwingUtilities.invokeLater(() -> {
-            FormClientePedido f = new FormClientePedido();
-            f.conectarPunto(tipo, numero);
+            FormClientePedido f = new FormClientePedido(tipo, numero);
             f.setVisible(true);
         });
     }
@@ -561,6 +563,7 @@ public class FormClientePedido extends JFrame {
                     }
                     controlador.setOnEvento(ev -> SwingUtilities.invokeLater(() -> manejarEvento(ev)));
                     setTitle("SmartOrder - " + tipo + " " + numero);
+                    cargarCatalogoYMesasDesdeServidor();
                 } catch (Exception ex) {
                     String detalle = (ex.getCause() != null && ex.getCause().getMessage() != null)
                             ? ex.getCause().getMessage()

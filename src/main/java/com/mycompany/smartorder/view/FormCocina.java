@@ -8,16 +8,26 @@ package com.mycompany.smartorder.view;
  *
  * @author angel
  */
-import com.mycompany.smartorder.dao.PedidoDAO;
-import com.mycompany.smartorder.model.*;
+import com.mycompany.smartorder.controller.PedidoClienteController;
+import com.mycompany.smartorder.excepciones.ConexionException;
 import java.awt.*;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 
 public class FormCocina extends JFrame {
 
-    private final PedidoDAO pedidoDAO = new PedidoDAO();
+    private static final String ESTADO_RECIBIDO = "Recibido";
+    private static final String ESTADO_PENDIENTE = "Pendiente";
+    private static final String ESTADO_EN_PREPARACION = "En preparación";
+    private static final String ESTADO_LISTO = "Listo";
+    private static final String ESTADO_ENTREGADO = "Entregado";
+    private static final String ESTADO_CANCELADO = "Cancelado";
+
+    private PedidoClienteController controlador;
 
     private JTabbedPane tabEstadosCocina;
     private JTable tablaPendientes, tablaEnPreparacion, tablaListos, tablaEntregados;
@@ -54,7 +64,7 @@ public class FormCocina extends JFrame {
         lblTitulo.setForeground(COLOR_BLANCO);
         lblTitulo.setFont(new Font("Arial", Font.BOLD, 18));
 
-        lblResumenCocina = new JLabel("Pedidos registrados: 0");
+        lblResumenCocina = new JLabel("Conectando con servidor...");
         lblResumenCocina.setForeground(new Color(200, 210, 220));
         lblResumenCocina.setFont(new Font("Arial", Font.PLAIN, 12));
 
@@ -93,15 +103,15 @@ public class FormCocina extends JFrame {
 
         tabEstadosCocina.add(
                 "Pendientes",
-                crearPanelEstado(tablaPendientes, PedidoDAO.EN_PREPARACION, "Marcar En Preparación", COLOR_NARANJA, true)
+                crearPanelEstado(tablaPendientes, ESTADO_EN_PREPARACION, "Marcar En Preparación", COLOR_NARANJA, true)
         );
         tabEstadosCocina.add(
                 "En Preparación",
-                crearPanelEstado(tablaEnPreparacion, PedidoDAO.LISTO, "Marcar Listo", COLOR_AZUL, true)
+                crearPanelEstado(tablaEnPreparacion, ESTADO_LISTO, "Marcar Listo", COLOR_AZUL, true)
         );
         tabEstadosCocina.add(
                 "Listos",
-                crearPanelEstado(tablaListos, PedidoDAO.ENTREGADO, "Marcar Entregado", COLOR_VERDE, false)
+                crearPanelEstado(tablaListos, ESTADO_ENTREGADO, "Marcar Entregado", COLOR_VERDE, false)
         );
 
         JPanel panelEntregados = new JPanel(new BorderLayout());
@@ -112,7 +122,29 @@ public class FormCocina extends JFrame {
 
         add(tabEstadosCocina, BorderLayout.CENTER);
 
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                cerrarConexion();
+            }
+        });
+
         cargarPedidosEnTablas();
+    }
+
+    private synchronized PedidoClienteController obtenerControlador() throws ConexionException {
+        if (controlador == null) {
+            controlador = new PedidoClienteController("localhost", 5555, "COCINA", 1);
+            controlador.setOnEvento(ev -> SwingUtilities.invokeLater(this::cargarPedidosEnTablas));
+        }
+        return controlador;
+    }
+
+    private synchronized void cerrarConexion() {
+        if (controlador != null) {
+            controlador.cerrar();
+            controlador = null;
+        }
     }
 
     private JMenuBar crearBarraNavegacion(boolean esCocina) {
@@ -125,6 +157,7 @@ public class FormCocina extends JFrame {
 
         itemCliente.addActionListener(e -> {
             if (esCocina) {
+                cerrarConexion();
                 FormClientePedido cliente = new FormClientePedido();
                 cliente.setVisible(true);
                 cliente.toFront();
@@ -146,7 +179,6 @@ public class FormCocina extends JFrame {
             FormAdmin admin = new FormAdmin();
             admin.setVisible(true);
             admin.toFront();
-            dispose();
         });
 
         itemCliente.setEnabled(esCocina);
@@ -198,7 +230,7 @@ public class FormCocina extends JFrame {
             btnCancelar.setFont(new Font("Arial", Font.BOLD, 12));
             btnCancelar.setFocusPainted(false);
             btnCancelar.setPreferredSize(new Dimension(150, 35));
-            btnCancelar.addActionListener(e -> avanzarEstadoPedido(tabla, PedidoDAO.CANCELADO));
+            btnCancelar.addActionListener(e -> avanzarEstadoPedido(tabla, ESTADO_CANCELADO));
             panelSur.add(btnCancelar);
         }
 
@@ -230,33 +262,28 @@ public class FormCocina extends JFrame {
 
         int idPedido = Integer.parseInt(tabla.getValueAt(fila, 0).toString());
 
-        new SwingWorker<Boolean, Void>() {
+        new SwingWorker<Void, Void>() {
             @Override
-            protected Boolean doInBackground() throws Exception {
-                return pedidoDAO.actualizarEstado(idPedido, siguienteEstado, null);
+            protected Void doInBackground() throws Exception {
+                obtenerControlador().actualizarEstado(idPedido, siguienteEstado);
+                return null;
             }
 
             @Override
             protected void done() {
                 try {
-                    if (get()) {
-                        FormAuditoriaLogs.registrarEvento(
-                                "COCINA",
-                                "Cocina",
-                                "Pedido #" + idPedido + " cambió a estado: " + siguienteEstado
-                        );
-                        cargarPedidosEnTablas();
-                    } else {
-                        JOptionPane.showMessageDialog(
-                                FormCocina.this,
-                                "No se encontró el pedido #" + idPedido + " en la base de datos."
-                        );
-                    }
+                    get();
+                    FormAuditoriaLogs.registrarEvento(
+                            "COCINA",
+                            "Cocina",
+                            "Pedido #" + idPedido + " cambió a estado: " + siguienteEstado
+                    );
+                    cargarPedidosEnTablas();
                 } catch (Exception ex) {
                     Throwable causa = (ex.getCause() != null) ? ex.getCause() : ex;
                     JOptionPane.showMessageDialog(
                             FormCocina.this,
-                            "Error al actualizar el estado en BD:\n" + causa.getMessage(),
+                            "Error al actualizar el estado vía servidor:\n" + causa.getMessage(),
                             "Error",
                             JOptionPane.ERROR_MESSAGE
                     );
@@ -271,23 +298,29 @@ public class FormCocina extends JFrame {
             return;
         }
 
-        new SwingWorker<java.util.List<Pedido>, Void>() {
+        new SwingWorker<List<?>, Void>() {
             @Override
-            protected java.util.List<Pedido> doInBackground() throws Exception {
-                return pedidoDAO.listarTodos();
+            protected List<?> doInBackground() throws Exception {
+                return obtenerControlador().listarPedidos();
             }
 
             @Override
             protected void done() {
-                java.util.List<Pedido> pedidos;
-                boolean falloBD = false;
+                List pedidos = new ArrayList();
+                boolean falloSrv = false;
                 String mensajeError = "";
 
                 try {
-                    pedidos = get();
+                    Object raw = get();
+                    if (raw instanceof List) {
+                        for (Object item : (List) raw) {
+                            if (item instanceof Map) {
+                                pedidos.add(item);
+                            }
+                        }
+                    }
                 } catch (Exception ex) {
-                    pedidos = java.util.Collections.emptyList();
-                    falloBD = true;
+                    falloSrv = true;
                     Throwable causa = (ex.getCause() != null) ? ex.getCause() : ex;
                     mensajeError = (causa.getMessage() != null) ? causa.getMessage() : ex.getMessage();
                 }
@@ -297,60 +330,82 @@ public class FormCocina extends JFrame {
                 modeloListos.setRowCount(0);
                 modeloEntregados.setRowCount(0);
 
-                for (Pedido p : pedidos) {
-                    StringBuilder detalleTexto = new StringBuilder();
-                    for (DetallePedido det : p.getDetalles()) {
-                        String nombreProd = (det.getProducto() != null && det.getProducto().getNombre() != null)
-                                ? det.getProducto().getNombre()
-                                : "Producto";
-
-                        detalleTexto.append(det.getCantidad()).append("x ").append(nombreProd);
-                        if (det.getObservacion() != null && !det.getObservacion().isBlank()) {
-                            detalleTexto.append(" [").append(det.getObservacion()).append("]");
-                        }
-                        detalleTexto.append(" | ");
+                for (Object obj : pedidos) {
+                    if (!(obj instanceof Map)) {
+                        continue;
                     }
-
-                    String textoDetalle = detalleTexto.length() > 3
-                            ? detalleTexto.substring(0, detalleTexto.length() - 3)
-                            : "";
-
-                    String tipoPedido = (p.getTipoPedido() != null && !p.getTipoPedido().isBlank())
-                            ? p.getTipoPedido().trim()
+                    Map p = (Map) obj;
+                    int id = (p.get("id") instanceof Number) ? ((Number) p.get("id")).intValue() : 0;
+                    String estado = p.get("estado") != null ? String.valueOf(p.get("estado")).trim() : ESTADO_RECIBIDO;
+                    String tipoPedido = p.get("tipoPedido") != null && !String.valueOf(p.get("tipoPedido")).isBlank()
+                            ? String.valueOf(p.get("tipoPedido")).trim()
                             : "Local";
 
-                    String textoMesa = (p.getMesa() != null)
-                            ? "Mesa #" + String.format("%02d", p.getMesa().getNumeroMesa()) + " (" + tipoPedido + ")"
+                    Object mesaObj = p.get("mesa");
+                    int numMesa = (mesaObj instanceof Number) ? ((Number) mesaObj).intValue() : 0;
+                    String textoMesa = (numMesa > 0)
+                            ? "Mesa #" + String.format("%02d", numMesa) + " (" + tipoPedido + ")"
                             : "Sin mesa (" + tipoPedido + ")";
 
-                    Object[] fila = {
-                        p.getId(),
-                        textoMesa,
-                        textoDetalle,
-                        p.getEstado()
-                    };
+                    String textoDetalle = construirDetalle(p);
 
-                    String estado = (p.getEstado() != null) ? p.getEstado().trim() : "Recibido";
-                    if ("Recibido".equalsIgnoreCase(estado) || "Pendiente".equalsIgnoreCase(estado)) {
+                    Object[] fila = {id, textoMesa, textoDetalle, estado};
+
+                    if (ESTADO_RECIBIDO.equalsIgnoreCase(estado) || ESTADO_PENDIENTE.equalsIgnoreCase(estado)) {
                         modeloPendientes.addRow(fila);
                     } else if ("En preparación".equalsIgnoreCase(estado) || "En preparacion".equalsIgnoreCase(estado)) {
                         modeloEnPreparacion.addRow(fila);
-                    } else if ("Listo".equalsIgnoreCase(estado)) {
+                    } else if (ESTADO_LISTO.equalsIgnoreCase(estado)) {
                         modeloListos.addRow(fila);
-                    } else if ("Entregado".equalsIgnoreCase(estado)) {
+                    } else if (ESTADO_ENTREGADO.equalsIgnoreCase(estado)) {
                         modeloEntregados.addRow(fila);
                     }
                 }
 
                 if (lblResumenCocina != null) {
-                    if (falloBD) {
-                        lblResumenCocina.setText("Error al consultar BD: " + mensajeError);
+                    if (falloSrv) {
+                        lblResumenCocina.setText("Error al consultar servidor: " + mensajeError);
                     } else {
-                        lblResumenCocina.setText("Pedidos registrados en BD: " + pedidos.size());
+                        lblResumenCocina.setText("Pedidos registrados: " + pedidos.size());
                     }
                 }
             }
         }.execute();
+    }
+
+    private String construirDetalle(Map pedido) {
+        Object itemsObj = pedido.get("items");
+        if (!(itemsObj instanceof List)) {
+            itemsObj = pedido.get("detalles");
+        }
+
+        StringBuilder sb = new StringBuilder();
+        if (itemsObj instanceof List) {
+            for (Object item : (List) itemsObj) {
+                if (item instanceof Map) {
+                    Map m = (Map) item;
+                    Object prodObj = m.get("producto") != null ? m.get("producto") : m.get("nombre");
+                    String nombreProd = prodObj != null ? String.valueOf(prodObj) : "Producto";
+                    int cantidad = (m.get("cantidad") instanceof Number) ? ((Number) m.get("cantidad")).intValue() : 1;
+                    String obs = m.get("observacion") != null ? String.valueOf(m.get("observacion")).trim() : "";
+
+                    sb.append(cantidad).append("x ").append(nombreProd);
+                    if (!obs.isBlank()) {
+                        sb.append(" [").append(obs).append("]");
+                    }
+                    sb.append(" | ");
+                }
+            }
+        }
+
+        String detalle = sb.length() > 3 ? sb.substring(0, sb.length() - 3) : "";
+        Object obsGeneral = pedido.get("observacion");
+        if (obsGeneral != null && !String.valueOf(obsGeneral).isBlank()) {
+            detalle = detalle.isEmpty()
+                    ? "Obs: " + String.valueOf(obsGeneral).trim()
+                    : detalle + " (" + String.valueOf(obsGeneral).trim() + ")";
+        }
+        return detalle;
     }
 
     public static void main(String[] args) {

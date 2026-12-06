@@ -8,10 +8,14 @@ package com.mycompany.smartorder.model;
  *
  * @author angel
  */
-
 import com.mycompany.smartorder.excepciones.ValidacionException;
+import java.util.List;
 
 public class Producto extends Entida {
+
+    public static List<Producto> listarDisponibles() {
+        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+    }
     private String nombre;
     private String descripcion;
     private double precio;
@@ -19,12 +23,12 @@ public class Producto extends Entida {
     private int stock;
     private Categoria categoria;
 
-    public Producto(String nombre, double precio) {
+    public Producto(String nombre, String descripcion1, double precio, boolean disponible, int stock1) {
         setNombre(nombre);
-        this.descripcion = "";
+        setDescripcion(descripcion1);
         this.precio = precio;
-        this.disponibilidad = true;
-        this.stock = 0;
+        this.disponibilidad = disponible;
+        this.stock = stock1;
         this.categoria = null;
     }
 
@@ -87,5 +91,9 @@ public class Producto extends Entida {
 
     public void setCategoria(Categoria categoria) {
         this.categoria = categoria;
+    }
+
+    public Object isDisponible() {
+        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
     }
 }

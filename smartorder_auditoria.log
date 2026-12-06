@@ -1,0 +1,9 @@
+2026-11-25 19:13:40 | INFO | Login | Acceso local: Administrador
+2026-11-25 19:14:52 | INFO | Login | Acceso local: Cocina
+2026-12-06 15:59:35 | ERROR | Login | Intento fallido para usuario: admin
+2026-12-06 16:00:04 | ERROR | Login | Intento fallido para usuario: admin@smartorder.com
+2026-12-06 16:00:12 | ERROR | Login | Intento fallido para usuario: admin@smartorder.com
+2026-12-06 16:01:05 | ERROR | Login | Intento fallido para usuario: admin@smartorder.com
+2026-12-06 16:01:54 | INFO | Seguimiento | Consulta manual de estado de pedidos.
+2026-12-06 16:02:12 | COCINA | Cocina | Pedido #1 cambió a estado: En preparación
+2026-12-06 16:02:23 | INFO | Seguimiento | Consulta manual de estado de pedidos.

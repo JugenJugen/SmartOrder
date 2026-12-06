@@ -15,7 +15,7 @@ public class Categoria extends Entida {
     private String nombre;
     private String descripcion;
 
-    public Categoria(int id, String nombre) {
+    public Categoria(String nombre) {
         this.id = id;
         setNombre(nombre);
         this.descripcion = "";

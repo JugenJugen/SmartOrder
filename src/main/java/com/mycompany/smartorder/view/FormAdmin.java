@@ -8,9 +8,8 @@ package com.mycompany.smartorder.view;
  *
  * @author angel
  */
-import com.mycompany.smartorder.dao.MesaDAO;
-import com.mycompany.smartorder.dao.ProductoDAO;
-import com.mycompany.smartorder.dao.UsuarioDAO;
+import com.mycompany.smartorder.controller.AdminController;
+import com.mycompany.smartorder.excepciones.ConexionException;
 import com.mycompany.smartorder.excepciones.ValidacionException;
 import com.mycompany.smartorder.model.Categoria;
 import com.mycompany.smartorder.model.Mesa;
@@ -19,11 +18,12 @@ import com.mycompany.smartorder.model.Usuario;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
+import java.util.Map;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.border.TitledBorder;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
 
 public class FormAdmin extends JFrame {
 
@@ -34,17 +34,7 @@ public class FormAdmin extends JFrame {
     private static final Color COLOR_SELECCION = new Color(232, 237, 243);
     private static final Color COLOR_BORDE = new Color(210, 216, 224);
 
-    static Iterable<Usuario> getEmpleados() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
-    }
-
-    static List<Mesa> getMesas() {
-        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
-    }
-
-    private final ProductoDAO productoDAO = new ProductoDAO();
-    private final UsuarioDAO usuarioDAO = new UsuarioDAO();
-    private final MesaDAO mesaDAO = new MesaDAO();
+    private AdminController adminController;
 
     private CardLayout cardLayout;
     private JPanel panelCards;
@@ -56,7 +46,7 @@ public class FormAdmin extends JFrame {
     private DefaultTableModel modeloProductos;
     private JTable tablaProductos;
     private JLabel lblTituloSeccionProd;
-    private List<Producto> productosCache = new ArrayList<>();
+    private java.util.List<Producto> productosCache = new ArrayList<>();
 
     private Producto productoEditando = null;
     private JLabel lblTituloFormProd;
@@ -95,9 +85,30 @@ public class FormAdmin extends JFrame {
 
         add(panelCards, BorderLayout.CENTER);
 
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                cerrarControlador();
+            }
+        });
+
         mostrarCategoriaProductos("Entradas");
         cargarTablaEmpleados();
         cargarTablaMesas();
+    }
+
+    private synchronized AdminController obtenerControlador() throws ConexionException {
+        if (adminController == null) {
+            adminController = new AdminController();
+        }
+        return adminController;
+    }
+
+    private synchronized void cerrarControlador() {
+        if (adminController != null) {
+            adminController.cerrar();
+            adminController = null;
+        }
     }
 
     private JMenuBar crearBarraNavegacion() {
@@ -110,6 +121,7 @@ public class FormAdmin extends JFrame {
         JMenuItem itemAuditoria = new JMenuItem("Auditoría y Logs");
 
         itemCliente.addActionListener(e -> {
+            cerrarControlador();
             FormClientePedido cliente = new FormClientePedido();
             cliente.setVisible(true);
             cliente.toFront();
@@ -117,6 +129,7 @@ public class FormAdmin extends JFrame {
         });
 
         itemCocina.addActionListener(e -> {
+            cerrarControlador();
             FormCocina cocina = new FormCocina();
             cocina.cargarPedidosEnTablas();
             cocina.setVisible(true);
@@ -205,6 +218,31 @@ public class FormAdmin extends JFrame {
         btn.setBorder(new EmptyBorder(0, 20, 0, 10));
         btn.setAlignmentX(Component.LEFT_ALIGNMENT);
         return btn;
+    }
+
+    private JButton crearBotonNaranja(String texto) {
+        JButton btn = new JButton(texto);
+        btn.setFont(new Font("Arial", Font.BOLD, 12));
+        btn.setBackground(COLOR_NARANJA);
+        btn.setForeground(COLOR_BLANCO);
+        btn.setFocusPainted(false);
+        btn.setOpaque(true);
+        btn.setBorderPainted(false);
+        return btn;
+    }
+
+    private void estilizarTabla(JTable tabla) {
+        tabla.setRowHeight(28);
+        tabla.setFont(new Font("Arial", Font.PLAIN, 13));
+        tabla.setSelectionBackground(COLOR_SELECCION);
+        tabla.setSelectionForeground(COLOR_OSCURO);
+        tabla.setGridColor(new Color(235, 238, 242));
+
+        JTableHeader header = tabla.getTableHeader();
+        header.setFont(new Font("Arial", Font.BOLD, 13));
+        header.setBackground(COLOR_OSCURO);
+        header.setForeground(COLOR_BLANCO);
+        header.setReorderingAllowed(false);
     }
 
     private void resaltarBotonLateral(JButton activo) {
@@ -299,7 +337,7 @@ public class FormAdmin extends JFrame {
                 return;
             }
             int idProd = Integer.parseInt(modeloProductos.getValueAt(fila, 0).toString());
-            eliminarProductoEnBD(idProd);
+            eliminarProductoEnServidor(idProd);
         });
 
         JPanel panelSur = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
@@ -463,27 +501,32 @@ public class FormAdmin extends JFrame {
         try {
             double precio = Double.parseDouble(precioTexto);
             int stock = Integer.parseInt(stockTexto);
-            Categoria catObj = new Categoria(0, categoriaElegida);
+            boolean disponible = stock > 0;
+            Categoria catObj = new Categoria(categoriaElegida);
 
-            Producto objetivo = (productoEditando == null) ? new Producto(nombre, precio) : productoEditando;
+            Producto objetivo = (productoEditando == null)
+                    ? new Producto(nombre, descripcion, precio, disponible, stock)
+                    : productoEditando;
             if (productoEditando != null) {
                 objetivo.setNombre(nombre);
                 objetivo.setPrecio(precio);
             }
             objetivo.setDescripcion(descripcion);
             objetivo.setStock(stock);
-            objetivo.setDisponibilidad(stock > 0);
+            objetivo.setDisponibilidad(disponible);
             objetivo.setCategoria(catObj);
             objetivo.validar();
 
             boolean esNuevo = (productoEditando == null);
+            int idEdit = (productoEditando != null) ? productoEditando.getId() : 0;
+
             new SwingWorker<Void, Void>() {
                 @Override
                 protected Void doInBackground() throws Exception {
                     if (esNuevo) {
-                        productoDAO.insertar(objetivo);
+                        obtenerControlador().crearProducto(nombre, descripcion, precio, stock, categoriaElegida);
                     } else {
-                        productoDAO.actualizar(objetivo);
+                        obtenerControlador().actualizarProducto(idEdit, nombre, descripcion, precio, stock, categoriaElegida);
                     }
                     return null;
                 }
@@ -495,7 +538,7 @@ public class FormAdmin extends JFrame {
                         productoEditando = null;
                         mostrarCategoriaProductos(categoriaElegida);
                     } catch (Exception ex) {
-                        mostrarErrorDAO("No se pudo guardar el producto", ex);
+                        mostrarErrorComunicacion("No se pudo guardar el producto", ex);
                     }
                 }
             }.execute();
@@ -506,21 +549,21 @@ public class FormAdmin extends JFrame {
         }
     }
 
-    private void eliminarProductoEnBD(int idProd) {
+    private void eliminarProductoEnServidor(int idProd) {
         new SwingWorker<Boolean, Void>() {
             @Override
             protected Boolean doInBackground() throws Exception {
-                return productoDAO.eliminar(idProd);
+                return obtenerControlador().eliminarProducto(idProd);
             }
 
             @Override
             protected void done() {
                 try {
-                    if (get()) {
+                    if (Boolean.TRUE.equals(get())) {
                         cargarTablaProductos();
                     }
                 } catch (Exception ex) {
-                    mostrarErrorDAO("No se pudo eliminar el producto", ex);
+                    mostrarErrorComunicacion("No se pudo eliminar el producto", ex);
                 }
             }
         }.execute();
@@ -530,17 +573,39 @@ public class FormAdmin extends JFrame {
         if (modeloProductos == null) {
             return;
         }
-        new SwingWorker<List<Producto>, Void>() {
+        new SwingWorker<java.util.List, Void>() {
             @Override
-            protected List<Producto> doInBackground() throws Exception {
-                return productoDAO.listarPorCategoria(categoriaActual);
+            protected java.util.List doInBackground() throws Exception {
+                return obtenerControlador().listarProductosPorCategoria(categoriaActual);
             }
 
             @Override
             protected void done() {
                 try {
-                    productosCache = get();
-                    productosCache.sort(Comparator.comparing(Producto::getNombre, String.CASE_INSENSITIVE_ORDER));
+                    Object raw = get();
+                    java.util.List<Producto> cargados = new ArrayList<>();
+                    if (raw instanceof java.util.List) {
+                        for (Object o : (java.util.List) raw) {
+                            if (o instanceof Map) {
+                                Map m = (Map) o;
+                                int id = (m.get("id") instanceof Number) ? ((Number) m.get("id")).intValue() : 0;
+                                String nom = m.get("nombre") != null ? String.valueOf(m.get("nombre")) : "";
+                                String desc = m.get("descripcion") != null ? String.valueOf(m.get("descripcion")) : "";
+                                double prec = (m.get("precio") instanceof Number) ? ((Number) m.get("precio")).doubleValue() : 0.0;
+                                int stk = (m.get("stock") instanceof Number) ? ((Number) m.get("stock")).intValue() : 0;
+                                boolean disp = (m.get("disponible") instanceof Boolean) ? (Boolean) m.get("disponible") : stk > 0;
+                                String cat = m.get("categoria") != null ? String.valueOf(m.get("categoria")) : categoriaActual;
+
+                                Producto p = new Producto(nom, desc, prec, disp, stk);
+                                p.setId(id);
+                                p.setCategoria(new Categoria(cat));
+                                cargados.add(p);
+                            }
+                        }
+                    }
+
+                    cargados.sort(Comparator.comparing(Producto::getNombre, String.CASE_INSENSITIVE_ORDER));
+                    productosCache = cargados;
                     modeloProductos.setRowCount(0);
                     for (Producto p : productosCache) {
                         modeloProductos.addRow(new Object[]{
@@ -552,7 +617,7 @@ public class FormAdmin extends JFrame {
                         });
                     }
                 } catch (Exception ex) {
-                    mostrarErrorDAO("Error al cargar productos desde la BD", ex);
+                    mostrarErrorComunicacion("Error al cargar productos desde el servidor", ex);
                 }
             }
         }.execute();
@@ -606,7 +671,14 @@ public class FormAdmin extends JFrame {
                     new SwingWorker<Void, Void>() {
                         @Override
                         protected Void doInBackground() throws Exception {
-                            usuarioDAO.insertar(nuevo);
+                            obtenerControlador().crearUsuario(
+                                    nuevo.getId(),
+                                    nuevo.getNombre(),
+                                    nuevo.getCorreo(),
+                                    "1234",
+                                    nuevo.getRol(),
+                                    nuevo.isEstado()
+                            );
                             return null;
                         }
 
@@ -616,7 +688,7 @@ public class FormAdmin extends JFrame {
                                 get();
                                 cargarTablaEmpleados();
                             } catch (Exception ex) {
-                                mostrarErrorDAO("No se pudo registrar el empleado", ex);
+                                mostrarErrorComunicacion("No se pudo registrar el empleado", ex);
                             }
                         }
                     }.execute();
@@ -639,7 +711,7 @@ public class FormAdmin extends JFrame {
             new SwingWorker<Boolean, Void>() {
                 @Override
                 protected Boolean doInBackground() throws Exception {
-                    return usuarioDAO.eliminar(idEmp);
+                    return obtenerControlador().eliminarUsuario(idEmp);
                 }
 
                 @Override
@@ -648,7 +720,7 @@ public class FormAdmin extends JFrame {
                         get();
                         cargarTablaEmpleados();
                     } catch (Exception ex) {
-                        mostrarErrorDAO("No se pudo actualizar el estado del empleado", ex);
+                        mostrarErrorComunicacion("No se pudo actualizar el estado del empleado", ex);
                     }
                 }
             }.execute();
@@ -667,28 +739,34 @@ public class FormAdmin extends JFrame {
         if (modeloEmpleados == null) {
             return;
         }
-        new SwingWorker<List<Usuario>, Void>() {
+        new SwingWorker<java.util.List, Void>() {
             @Override
-            protected List<Usuario> doInBackground() throws Exception {
-                return usuarioDAO.listar();
+            protected java.util.List doInBackground() throws Exception {
+                return obtenerControlador().listarUsuarios();
             }
 
             @Override
             protected void done() {
                 try {
-                    List<Usuario> lista = get();
+                    Object raw = get();
                     modeloEmpleados.setRowCount(0);
-                    for (Usuario u : lista) {
-                        modeloEmpleados.addRow(new Object[]{
-                            u.getId(),
-                            u.getNombre(),
-                            u.getCorreo(),
-                            u.getRol(),
-                            u.isEstado() ? "Activo" : "Inactivo"
-                        });
+                    if (raw instanceof java.util.List) {
+                        for (Object o : (java.util.List) raw) {
+                            if (o instanceof Map) {
+                                Map u = (Map) o;
+                                boolean activo = (u.get("activo") instanceof Boolean) ? (Boolean) u.get("activo") : true;
+                                modeloEmpleados.addRow(new Object[]{
+                                    u.get("id"),
+                                    u.get("nombre"),
+                                    u.get("correo"),
+                                    u.get("rol"),
+                                    activo ? "Activo" : "Inactivo"
+                                });
+                            }
+                        }
                     }
                 } catch (Exception ex) {
-                    mostrarErrorDAO("Error al cargar empleados desde la BD", ex);
+                    mostrarErrorComunicacion("Error al cargar empleados desde el servidor", ex);
                 }
             }
         }.execute();
@@ -732,7 +810,7 @@ public class FormAdmin extends JFrame {
                     new SwingWorker<Void, Void>() {
                         @Override
                         protected Void doInBackground() throws Exception {
-                            mesaDAO.insertar(nuevaMesa);
+                            obtenerControlador().crearMesa(num, cap, "Disponible");
                             return null;
                         }
 
@@ -742,7 +820,7 @@ public class FormAdmin extends JFrame {
                                 get();
                                 cargarTablaMesas();
                             } catch (Exception ex) {
-                                mostrarErrorDAO("No se pudo registrar la mesa", ex);
+                                mostrarErrorComunicacion("No se pudo registrar la mesa", ex);
                             }
                         }
                     }.execute();
@@ -765,7 +843,7 @@ public class FormAdmin extends JFrame {
             new SwingWorker<Boolean, Void>() {
                 @Override
                 protected Boolean doInBackground() throws Exception {
-                    return mesaDAO.eliminar(numMesa);
+                    return obtenerControlador().eliminarMesa(numMesa);
                 }
 
                 @Override
@@ -774,7 +852,7 @@ public class FormAdmin extends JFrame {
                         get();
                         cargarTablaMesas();
                     } catch (Exception ex) {
-                        mostrarErrorDAO("No se pudo eliminar la mesa", ex);
+                        mostrarErrorComunicacion("No se pudo eliminar la mesa", ex);
                     }
                 }
             }.execute();
@@ -793,55 +871,40 @@ public class FormAdmin extends JFrame {
         if (modeloMesas == null) {
             return;
         }
-        new SwingWorker<List<Mesa>, Void>() {
+        new SwingWorker<java.util.List, Void>() {
             @Override
-            protected List<Mesa> doInBackground() throws Exception {
-                return mesaDAO.listar();
+            protected java.util.List doInBackground() throws Exception {
+                return obtenerControlador().listarMesas();
             }
 
             @Override
             protected void done() {
                 try {
-                    List<Mesa> lista = get();
+                    Object raw = get();
                     modeloMesas.setRowCount(0);
-                    for (Mesa m : lista) {
-                        modeloMesas.addRow(new Object[]{
-                            m.getNumeroMesa(),
-                            m.getCapacidad(),
-                            m.getEstado()
-                        });
+                    if (raw instanceof java.util.List) {
+                        for (Object o : (java.util.List) raw) {
+                            if (o instanceof Map) {
+                                Map m = (Map) o;
+                                modeloMesas.addRow(new Object[]{
+                                    m.get("numero"),
+                                    m.get("capacidad"),
+                                    m.get("estado")
+                                });
+                            }
+                        }
                     }
                 } catch (Exception ex) {
-                    mostrarErrorDAO("Error al cargar mesas desde la BD", ex);
+                    mostrarErrorComunicacion("Error al cargar mesas desde el servidor", ex);
                 }
             }
         }.execute();
     }
 
-    private void mostrarErrorDAO(String prefijo, Exception ex) {
+    private void mostrarErrorComunicacion(String prefijo, Exception ex) {
         Throwable causa = (ex.getCause() != null) ? ex.getCause() : ex;
-        String mensaje = (causa.getMessage() != null) ? causa.getMessage() : ex.getMessage();
-        JOptionPane.showMessageDialog(this, prefijo + ":\n" + mensaje, "Error de base de datos", JOptionPane.ERROR_MESSAGE);
-    }
-
-    private void estilizarTabla(JTable tabla) {
-        tabla.setRowHeight(32);
-        tabla.setFont(new Font("Arial", Font.PLAIN, 13));
-        tabla.getTableHeader().setFont(new Font("Arial", Font.BOLD, 12));
-        tabla.getTableHeader().setBackground(COLOR_OSCURO);
-        tabla.getTableHeader().setForeground(COLOR_BLANCO);
-        tabla.setGridColor(new Color(230, 234, 240));
-        tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-    }
-
-    private JButton crearBotonNaranja(String texto) {
-        JButton btn = new JButton(texto);
-        btn.setBackground(COLOR_NARANJA);
-        btn.setForeground(COLOR_BLANCO);
-        btn.setFont(new Font("Arial", Font.BOLD, 12));
-        btn.setFocusPainted(false);
-        btn.setPreferredSize(new Dimension(180, 36));
-        return btn;
+        String detalle = (causa.getMessage() != null) ? causa.getMessage() : ex.getMessage();
+        JOptionPane.showMessageDialog(this, prefijo + ":\n" + detalle, "Error", JOptionPane.ERROR_MESSAGE);
     }
 
     public static void main(String[] args) {

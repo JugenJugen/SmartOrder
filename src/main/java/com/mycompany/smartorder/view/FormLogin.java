@@ -8,19 +8,23 @@ package com.mycompany.smartorder.view;
  *
  * @author angel
  */
-import com.mycompany.smartorder.dao.UsuarioDAO;
-import com.mycompany.smartorder.excepciones.DAOException;
+import com.mycompany.smartorder.controller.LoginController;
+import com.mycompany.smartorder.excepciones.ConexionException;
 import com.mycompany.smartorder.model.Usuario;
 import java.awt.*;
 import java.util.Arrays;
 import javax.swing.*;
+
 public class FormLogin extends JFrame {
 
-    private JTextField txtEmail;
-    private JPasswordField txtContrasena;
-    private JButton btnIniciarSesion;
+    private final JTextField txtEmail;
+    private final JPasswordField txtContrasena;
+    private final JButton btnIniciarSesion;
+    private final LoginController loginController;
 
     public FormLogin() {
+        this.loginController = new LoginController();
+
         setTitle("SmartOrder - Iniciar Sesión");
         setSize(800, 550);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -98,63 +102,64 @@ public class FormLogin extends JFrame {
             return;
         }
 
-        // 1. Intentar autenticación real contra SQL Server (UsuarioDAO con SHA-256)
-        try {
-            UsuarioDAO usuarioDAO = new UsuarioDAO();
-            Usuario autenticado = usuarioDAO.autenticar(usuario, password);
-            if (autenticado != null) {
-                FormAuditoriaLogs.registrarEvento("INFO", "Login", "Acceso BD exitoso: " + autenticado.getNombre());
-                abrirVistaPorRol(autenticado.getRol(), "Bienvenido/a " + autenticado.getNombre() + ".");
-                return;
-            }
-        } catch (DAOException ex) {
-            System.err.println("BD no disponible en Login, usando respaldo local: " + ex.getMessage());
-        }
+        btnIniciarSesion.setEnabled(false);
+        txtContrasena.setText("");
 
-        String usuarioNormalizado = usuario.toLowerCase();
+        new SwingWorker<LoginController.ResultadoLogin, Void>() {
+            private Exception errorConexion;
 
-        // 2. Credenciales base rápidas (respaldo local)
-        if ("1234".equals(password)) {
-            if ("admin@smartorder.com".equals(usuarioNormalizado) || "admin".equals(usuarioNormalizado)) {
-                FormAuditoriaLogs.registrarEvento("INFO", "Login", "Acceso local: Administrador");
-                abrirVistaPorRol("Administrador", "Bienvenido Administrador.");
-                return;
-            }
-            if ("cocina@smartorder.com".equals(usuarioNormalizado) || "cocina".equals(usuarioNormalizado)) {
-                FormAuditoriaLogs.registrarEvento("INFO", "Login", "Acceso local: Cocina");
-                abrirVistaPorRol("Cocina", "Bienvenido a Estación de Cocina.");
-                return;
-            }
-            if ("cliente@smartorder.com".equals(usuarioNormalizado) || "cliente".equals(usuarioNormalizado)) {
-                FormAuditoriaLogs.registrarEvento("INFO", "Login", "Acceso local: Atención/Cliente");
-                abrirVistaPorRol("Atención", "Bienvenido a Toma de Pedidos.");
-                return;
-            }
-        }
-
-        // 3. Empleados registrados en FormAdmin
-        for (Usuario emp : FormAdmin.getEmpleados()) {
-            if (emp.isEstado() && emp.getContraseña() != null && password.equals(emp.getContraseña())) {
-                boolean coincideCorreo = emp.getCorreo() != null
-                        && emp.getCorreo().trim().equalsIgnoreCase(usuarioNormalizado);
-                boolean coincideNombre = emp.getNombre() != null
-                        && emp.getNombre().trim().equalsIgnoreCase(usuarioNormalizado);
-
-                if (coincideCorreo || coincideNombre) {
-                    FormAuditoriaLogs.registrarEvento("INFO", "Login", "Acceso local empleado: " + emp.getNombre());
-                    abrirVistaPorRol(emp.getRol(), "Bienvenido/a " + emp.getNombre() + ".");
-                    return;
+            @Override
+            protected LoginController.ResultadoLogin doInBackground() {
+                try {
+                    return loginController.autenticar(usuario, password);
+                } catch (Exception ex) {
+                    errorConexion = ex;
+                    return null;
                 }
             }
-        }
 
-        FormAuditoriaLogs.registrarEvento("ERROR", "Login", "Intento fallido para usuario: " + usuario);
-        JOptionPane.showMessageDialog(
-                this,
-                "Credenciales incorrectas o usuario inactivo.",
-                "Error de autenticación",
-                JOptionPane.ERROR_MESSAGE
-        );
+            @Override
+            protected void done() {
+                btnIniciarSesion.setEnabled(true);
+                if (errorConexion != null) {
+                    FormAuditoriaLogs.registrarEvento("ERROR", "Login", "Fallo de conexión para usuario: " + usuario);
+                    JOptionPane.showMessageDialog(
+                            FormLogin.this,
+                            "No se pudo conectar con el servidor:\n" + errorConexion.getMessage(),
+                            "Error de conexión",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                    return;
+                }
+
+                try {
+                    LoginController.ResultadoLogin resultado = get();
+                    if (resultado != null && resultado.isOk() && resultado.getUsuario() != null) {
+                        Usuario autenticado = resultado.getUsuario();
+                        FormAuditoriaLogs.registrarEvento("INFO", "Login", "Acceso vía servidor: " + autenticado.getNombre());
+                        abrirVistaPorRol(autenticado.getRol(), "Bienvenido/a " + autenticado.getNombre() + ".");
+                    } else {
+                        String msg = (resultado != null && resultado.getMensaje() != null)
+                                ? resultado.getMensaje()
+                                : "Credenciales incorrectas o usuario inactivo.";
+                        FormAuditoriaLogs.registrarEvento("ERROR", "Login", "Intento fallido para usuario: " + usuario);
+                        JOptionPane.showMessageDialog(
+                                FormLogin.this,
+                                msg,
+                                "Error de autenticación",
+                                JOptionPane.ERROR_MESSAGE
+                        );
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(
+                            FormLogin.this,
+                            "Error al procesar la respuesta:\n" + ex.getMessage(),
+                            "Error",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                }
+            }
+        }.execute();
     }
 
     private void abrirVistaPorRol(String rol, String mensajeBienvenida) {
