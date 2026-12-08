@@ -11,12 +11,12 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Punto único para obtener conexiones JDBC a la base de datos smartorder_db.
- * Lee la configuración de db.properties (src/main/resources).
+ * Punto único para obtener conexiones JDBC a smartorder_db (MySQL).
  *
- * Cada llamada a getConexion() devuelve una conexión nueva: así cada hilo
- * del servidor usa su propia conexión y no hay problemas de concurrencia.
- * Siempre se debe usar con try-with-resources para que se cierre sola.
+ * Seguridad: las credenciales NO están escritas en el código ni en db.properties.
+ * Se leen en este orden:
+ *   1. Variables de entorno: SMARTORDER_DB_URL, SMARTORDER_DB_USUARIO, SMARTORDER_DB_CONTRASENA
+ *   2. db.properties (src/main/resources), solo para URL y usuario por defecto.
  *
  * @author Elian Rojas
  */
@@ -33,28 +33,35 @@ public final class ConexionBD {
             if (in != null) {
                 props.load(in);
             } else {
-                LOG.warning("No se encontró /db.properties en el classpath; usando valores por defecto.");
+                LOG.warning("No se encontró /db.properties en el classpath; se usan valores por defecto.");
             }
         } catch (IOException e) {
             LOG.log(Level.SEVERE, "Error al leer db.properties", e);
         }
-        URL = props.getProperty(
-                "db.url",
-                "jdbc:sqlserver://localhost:1433;databaseName=smartorder_db;encrypt=true;trustServerCertificate=true"
-        ).trim();
-        USUARIO = props.getProperty("db.usuario", "smartorder_app").trim();
-        CONTRASENA = props.getProperty("db.contrasena", "").trim();
+        URL = obtener("SMARTORDER_DB_URL",
+                props.getProperty("db.url",
+                        "jdbc:mysql://127.0.0.1:3306/smartorder_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC")).trim();
+        USUARIO = obtener("SMARTORDER_DB_USUARIO",
+                props.getProperty("db.usuario", "smartorder_app")).trim();
+        // La contraseña NO se recorta con trim(): un espacio puede ser parte de ella.
+        CONTRASENA = obtener("SMARTORDER_DB_CONTRASENA", props.getProperty("db.contrasena", ""));
+
+        if (CONTRASENA.isEmpty()) {
+            LOG.severe("No hay contraseña de BD configurada. Defina SMARTORDER_DB_CONTRASENA.");
+        }
     }
 
     private ConexionBD() {
     }
 
+    /** Devuelve SIEMPRE una conexión nueva; úsela con try-with-resources. */
     public static Connection getConexion() throws DAOException {
         try {
             return DriverManager.getConnection(URL, USUARIO, CONTRASENA);
         } catch (SQLException e) {
+            // Se registra el detalle en el log, pero el mensaje para el usuario es genérico.
             LOG.log(Level.SEVERE, "Fallo al abrir conexión JDBC hacia: " + URL, e);
-            throw new DAOException("No se pudo conectar a la base de datos: " + e.getMessage(), e);
+            throw new DAOException("No se pudo conectar a la base de datos.", e);
         }
     }
 
@@ -65,5 +72,10 @@ public final class ConexionBD {
             LOG.log(Level.WARNING, "Prueba de conexión a la base de datos fallida", e);
             return false;
         }
+    }
+
+    private static String obtener(String variable, String porDefecto) {
+        String valor = System.getenv(variable);
+        return (valor != null && !valor.isEmpty()) ? valor : porDefecto;
     }
 }

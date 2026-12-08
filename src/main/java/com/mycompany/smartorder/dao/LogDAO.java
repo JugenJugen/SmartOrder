@@ -47,9 +47,9 @@ public class LogDAO {
     /** Devuelve los ultimos logs como filas {fecha, nivel, modulo, accion, usuario} para un JTable. */
     public List<Object[]> listarRecientes(int limite) throws DAOException {
         int filasSolicitadas = (limite > 0) ? limite : LIMITE_POR_DEFECTO;
-        String sql = "SELECT TOP (?) l.fecha, l.nivel, l.modulo, l.accion, u.nombre "
+        String sql = "SELECT l.fecha, l.nivel, l.modulo, l.accion, u.nombre "
                    + "FROM logs_sistema l LEFT JOIN usuarios u ON l.id_usuario = u.id_usuario "
-                   + "ORDER BY l.fecha DESC, l.id_log DESC";
+                   + "ORDER BY l.fecha DESC, l.id_log DESC LIMIT ?";
         List<Object[]> filas = new ArrayList<>();
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {

@@ -2,26 +2,43 @@ package com.mycompany.smartorder.dao;
 
 import com.mycompany.smartorder.excepciones.DAOException;
 import com.mycompany.smartorder.model.Usuario;
+import com.mycompany.smartorder.seguridad.BCryptUtil;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * CRUD de usuarios y autenticación.
- * Las contraseñas se guardan como hash SHA-256, nunca en texto plano.
+ * Seguridad aplicada:
+ *  - Contraseñas con BCrypt (sal incluida), nunca en texto plano ni con SHA sin sal.
+ *  - Todas las consultas usan PreparedStatement (sin concatenar datos del usuario).
+ *  - Los mensajes de error al cliente no muestran detalles de la base de datos.
+ *  - Eliminación lógica para conservar el historial de pedidos.
  *
- * @author Elian Rojas
+ * @author Seguridad en acceso a datos
  */
 public class UsuarioDAO implements CrudDAO<Usuario> {
 
+    private static final Logger LOG = Logger.getLogger(UsuarioDAO.class.getName());
+    private static final int MIN_LONGITUD_CLAVE = 8;
+    private static final int MAX_BYTES_CLAVE = 72; // límite de BCrypt
+
+    /**
+     * Hash ficticio: se compara cuando el correo no existe, para que la respuesta
+     * tarde lo mismo y no se pueda descubrir qué correos están registrados.
+     */
+    private static final String HASH_FICTICIO =
+            "$2a$12$KUvahZCtp.NCo.nw8vA5SecaA8apqi2Tf9syaYIob/N.heCwyITsK";
+
     private static final String SELECT_BASE =
-            "SELECT u.*, r.nombre AS rol FROM usuarios u JOIN roles r ON u.id_rol = r.id_rol ";
+            "SELECT u.id_usuario, u.nombre, u.correo, u.contrasena_hash, r.nombre AS rol, u.activo "
+          + "FROM usuarios u JOIN roles r ON u.id_rol = r.id_rol ";
 
     @Override
     public int insertar(Usuario u) throws DAOException {
@@ -34,7 +51,7 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
             ps.setInt(1, u.getId());
             ps.setString(2, u.getNombre().trim());
             ps.setString(3, u.getCorreo().trim());
-            ps.setString(4, hash(u.getContraseña()));
+            ps.setString(4, BCryptUtil.generarHash(u.getContraseña()));
             ps.setBoolean(5, u.isEstado());
             ps.setString(6, u.getRol().trim());
             if (ps.executeUpdate() == 0) {
@@ -42,7 +59,8 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
             }
             return u.getId();
         } catch (SQLException e) {
-            throw new DAOException("Error al registrar el usuario (¿identificación o correo repetido?): " + e.getMessage(), e);
+            LOG.log(Level.WARNING, "Error al insertar usuario", e);
+            throw new DAOException("Error al registrar el usuario (¿identificación o correo repetido?).", e);
         }
     }
 
@@ -50,8 +68,9 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
     @Override
     public boolean actualizar(Usuario u) throws DAOException {
         validarUsuario(u, true);
-        String sql = "UPDATE usuarios SET nombre = ?, correo = ?, id_rol = (SELECT id_rol FROM roles WHERE nombre = ?), "
-                   + "activo = ? WHERE id_usuario = ?";
+        String sql = "UPDATE usuarios SET nombre = ?, correo = ?, "
+                   + "id_rol = (SELECT id_rol FROM roles WHERE nombre = ?), activo = ? "
+                   + "WHERE id_usuario = ?";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.setString(1, u.getNombre().trim());
@@ -61,7 +80,8 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
             ps.setInt(5, u.getId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new DAOException("Error al actualizar el usuario: " + e.getMessage(), e);
+            LOG.log(Level.WARNING, "Error al actualizar usuario", e);
+            throw new DAOException("Error al actualizar el usuario.", e);
         }
     }
 
@@ -73,11 +93,12 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
         String sql = "UPDATE usuarios SET contrasena_hash = ? WHERE id_usuario = ?";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, hash(nuevaContrasena));
+            ps.setString(1, BCryptUtil.generarHash(nuevaContrasena));
             ps.setInt(2, idUsuario);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new DAOException("Error al cambiar la contraseña: " + e.getMessage(), e);
+            LOG.log(Level.WARNING, "Error al cambiar contraseña", e);
+            throw new DAOException("Error al cambiar la contraseña.", e);
         }
     }
 
@@ -93,7 +114,8 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
             ps.setInt(1, id);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new DAOException("Error al desactivar el usuario: " + e.getMessage(), e);
+            LOG.log(Level.WARNING, "Error al desactivar usuario", e);
+            throw new DAOException("Error al desactivar el usuario.", e);
         }
     }
 
@@ -119,15 +141,22 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
     }
 
     /**
-     * Login: devuelve el usuario si el correo y la contraseña son correctos
-     * y está activo; si no, devuelve null.
+     * Login: busca al usuario ACTIVO por correo y verifica la contraseña con BCrypt.
+     * No se compara el hash dentro de SQL (BCrypt usa una sal distinta cada vez).
+     * Devuelve null si el correo no existe, está inactivo o la contraseña no coincide.
      */
     public Usuario autenticar(String correo, String contrasena) throws DAOException {
         if (correo == null || correo.isBlank() || contrasena == null || contrasena.isEmpty()) {
             throw new DAOException("Debe ingresar correo y contraseña.");
         }
-        List<Usuario> r = consultar(SELECT_BASE + "WHERE u.correo = ? AND u.contrasena_hash = ? AND u.activo = 1",
-                correo.trim(), hash(contrasena));
+        Usuario u = buscarActivoPorCorreo(correo.trim());
+        String hashComparar = (u != null) ? u.getContraseña() : HASH_FICTICIO;
+        boolean coincide = BCryptUtil.verificar(contrasena, hashComparar);
+        return (u != null && coincide) ? u : null;
+    }
+
+    private Usuario buscarActivoPorCorreo(String correo) throws DAOException {
+        List<Usuario> r = consultar(SELECT_BASE + "WHERE u.correo = ? AND u.activo = 1", correo);
         return r.isEmpty() ? null : r.get(0);
     }
 
@@ -153,6 +182,12 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
         if (contrasena == null || contrasena.isBlank()) {
             throw new DAOException("La contraseña no puede estar vacía.");
         }
+        if (contrasena.length() < MIN_LONGITUD_CLAVE) {
+            throw new DAOException("La contraseña debe tener al menos " + MIN_LONGITUD_CLAVE + " caracteres.");
+        }
+        if (contrasena.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES_CLAVE) {
+            throw new DAOException("La contraseña es demasiado larga (máximo 72 bytes).");
+        }
     }
 
     private List<Usuario> consultar(String sql, Object... params) throws DAOException {
@@ -164,28 +199,19 @@ public class UsuarioDAO implements CrudDAO<Usuario> {
             }
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    lista.add(new Usuario(rs.getInt("id_usuario"), rs.getString("nombre"), rs.getString("correo"),
-                            rs.getString("contrasena_hash"), rs.getString("rol"), rs.getBoolean("activo")));
+                    lista.add(new Usuario(
+                            rs.getInt("id_usuario"),
+                            rs.getString("nombre"),
+                            rs.getString("correo"),
+                            rs.getString("contrasena_hash"),
+                            rs.getString("rol"),
+                            rs.getBoolean("activo")));
                 }
             }
             return lista;
         } catch (SQLException e) {
-            throw new DAOException("Error al consultar usuarios: " + e.getMessage(), e);
-        }
-    }
-
-    /** SHA-256 en hexadecimal (mismo resultado que HASHBYTES('SHA2_256', texto) en SQL Server). */
-    static String hash(String texto) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = md.digest(texto.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : bytes) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 no disponible", e);
+            LOG.log(Level.WARNING, "Error al consultar usuarios", e);
+            throw new DAOException("Error al consultar usuarios.", e);
         }
     }
 }

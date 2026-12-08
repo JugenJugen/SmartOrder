@@ -1,2 +1,4 @@
 /target/
 /nbproject/
+
+src/main/resources/db.local.properties

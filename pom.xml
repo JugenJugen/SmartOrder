@@ -11,6 +11,12 @@
         <exec.mainClass>com.mycompany.smartorder.SmartOrder</exec.mainClass>
     </properties>
     <dependencies>
+        <dependency>
+            <groupId>org.mindrot</groupId>
+            <artifactId>jbcrypt</artifactId>
+            <version>0.4</version>
+        </dependency>
+        
         <!-- Driver JDBC de SQL Server -->
         <dependency>
             <groupId>com.mysql</groupId>

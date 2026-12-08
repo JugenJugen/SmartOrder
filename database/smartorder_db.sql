@@ -16,12 +16,12 @@ CREATE TABLE roles (
     descripcion VARCHAR(150) NULL
 );
 
-/* 2. Usuarios (la contraseña se guarda como hash SHA-256, nunca en texto plano) */
+/* 2. Usuarios (la contraseña se guarda como hash BCrypt con sal, nunca en texto plano) */
 CREATE TABLE usuarios (
     id_usuario      INT          NOT NULL PRIMARY KEY,
     nombre          VARCHAR(100) NOT NULL,
     correo          VARCHAR(120) NOT NULL UNIQUE,
-    contrasena_hash CHAR(64)     NOT NULL,
+    contrasena_hash VARCHAR(100) NOT NULL,
     id_rol          INT          NOT NULL,
     activo          TINYINT(1)   NOT NULL DEFAULT 1,
     fecha_registro  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -169,14 +169,12 @@ INSERT INTO roles (nombre, descripcion) VALUES
  ('Cocina',        'Visualiza y actualiza el estado de los pedidos'),
  ('Atención',      'Atiende mesas y registra pedidos');
 
-/* Contraseña de todos los usuarios de prueba: 1234 (SHA-256 en minúsculas) */
-SET @clave = LOWER(SHA2('1234', 256));
 
 INSERT INTO usuarios (id_usuario, nombre, correo, contrasena_hash, id_rol) VALUES
- (100000001, 'Administrador',       'admin@smartorder.com',     @clave, 1),
- (123456789, 'María Salas',         'maria@smartorder.com',     @clave, 3),
- (145662098, 'Mariela Fuentes',     'mariela@smartorder.com',   @clave, 2),
- (147996223, 'Alejandro Gutiérrez', 'alejandro@smartorder.com', @clave, 2);
+ (100000001, 'Administrador',       'admin@smartorder.com',     '$2a$12$KUvahZCtp.NCo.nw8vA5SecaA8apqi2Tf9syaYIob/N.heCwyITsK', 1),
+ (123456789, 'María Salas',         'maria@smartorder.com',     '$2a$12$JWBgCGOd57Lz05UOGKJFouApVwC4SfRMldbfdJrps174SftXLk39e', 3),
+ (145662098, 'Mariela Fuentes',     'mariela@smartorder.com',   '$2a$12$Mm5HJeNrV/zFUhxlsFXjWOkuBwU/Y7J.u87De57eLyLEZ6bd.kB36', 2),
+ (147996223, 'Alejandro Gutiérrez', 'alejandro@smartorder.com', '$2a$12$zB7CDhcKsNB/hn.Ws3HQt.ZB1xcmgovdY7rpCmJxqdyO.MadfmQdm', 2);
 
 INSERT INTO mesas (numero, tipo, capacidad) VALUES
  (1,'MESA',4),(2,'MESA',4),(3,'MESA',2),(4,'MESA',6),(5,'MESA',8),
@@ -207,8 +205,8 @@ INSERT INTO estados_pedido (nombre, orden) VALUES
  ('Recibido',1),('En preparación',2),('Listo',3),('Entregado',4),('Cancelado',5);
 
 /* Usuario de aplicación para MySQL */
-CREATE USER IF NOT EXISTS 'smartorder_app'@'localhost' IDENTIFIED BY 'SmartOrder2026*';
-CREATE USER IF NOT EXISTS 'smartorder_app'@'127.0.0.1' IDENTIFIED BY 'SmartOrder2026*';
+CREATE USER IF NOT EXISTS 'smartorder_app'@'localhost' IDENTIFIED BY 'SmartOrderSeguro2026';
+CREATE USER IF NOT EXISTS 'smartorder_app'@'127.0.0.1' IDENTIFIED BY 'SmartOrderSeguro2026';
 GRANT SELECT, INSERT, UPDATE, DELETE ON smartorder_db.* TO 'smartorder_app'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE ON smartorder_db.* TO 'smartorder_app'@'127.0.0.1';
 FLUSH PRIVILEGES;
