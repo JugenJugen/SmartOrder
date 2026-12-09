@@ -1,0 +1,17 @@
+2026-11-25 19:13:40 | INFO | Login | Acceso local: Administrador
+2026-11-25 19:14:52 | INFO | Login | Acceso local: Cocina
+2026-12-06 15:59:35 | ERROR | Login | Intento fallido para usuario: admin
+2026-12-06 16:00:04 | ERROR | Login | Intento fallido para usuario: admin@smartorder.com
+2026-12-06 16:00:12 | ERROR | Login | Intento fallido para usuario: admin@smartorder.com
+2026-12-06 16:01:05 | ERROR | Login | Intento fallido para usuario: admin@smartorder.com
+2026-12-06 16:01:54 | INFO | Seguimiento | Consulta manual de estado de pedidos.
+2026-12-06 16:02:12 | COCINA | Cocina | Pedido #1 cambiÃ³ a estado: En preparaciÃ³n
+2026-12-06 16:02:23 | INFO | Seguimiento | Consulta manual de estado de pedidos.
+2026-12-08 15:37:52 | ERROR | Login | Fallo de conexión para usuario: admin@smartorder.com
+2026-12-08 16:11:11 | INFO | Login | Acceso vía servidor: Administrador
+2026-12-08 16:12:35 | COCINA | Cocina | Pedido #1 cambió a estado: En preparación
+2026-12-08 16:12:38 | COCINA | Cocina | Pedido #1 cambió a estado: Listo
+2026-12-08 16:12:40 | COCINA | Cocina | Pedido #1 cambió a estado: Entregado
+2026-12-08 16:12:59 | PAGO | Caja/Cliente | Pago simulado registrado para Pedido #1 mediante Tarjeta
+2026-12-08 16:13:02 | INFO | Seguimiento | Consulta manual de estado de pedidos.
+2026-12-08 16:16:27 | INFO | Login | Acceso vía servidor: Administrador

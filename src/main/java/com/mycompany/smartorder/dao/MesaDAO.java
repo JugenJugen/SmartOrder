@@ -19,6 +19,7 @@ public class MesaDAO implements CrudDAO<Mesa> {
 
     @Override
     public int insertar(Mesa m) throws DAOException {
+        validarMesa(m);
         String sql = "INSERT INTO mesas (numero, tipo, capacidad, estado) VALUES (?, 'MESA', ?, ?)";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
@@ -34,6 +35,7 @@ public class MesaDAO implements CrudDAO<Mesa> {
 
     @Override
     public boolean actualizar(Mesa m) throws DAOException {
+        validarMesa(m);
         String sql = "UPDATE mesas SET capacidad = ?, estado = ? WHERE numero = ? AND tipo = 'MESA'";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
@@ -48,6 +50,7 @@ public class MesaDAO implements CrudDAO<Mesa> {
 
     @Override
     public boolean eliminar(int numero) throws DAOException {
+        validarNumero(numero);
         String sql = "DELETE FROM mesas WHERE numero = ? AND tipo = 'MESA'";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
@@ -60,6 +63,7 @@ public class MesaDAO implements CrudDAO<Mesa> {
 
     @Override
     public Mesa buscarPorId(int numero) throws DAOException {
+        validarNumero(numero);
         List<Mesa> r = consultar("SELECT * FROM mesas WHERE numero = ? AND tipo = 'MESA'", numero);
         return r.isEmpty() ? null : r.get(0);
     }
@@ -76,6 +80,25 @@ public class MesaDAO implements CrudDAO<Mesa> {
             numeros.add(m.getNumeroMesa());
         }
         return numeros;
+    }
+
+    private void validarMesa(Mesa m) throws DAOException {
+        if (m == null) {
+            throw new DAOException("La mesa no puede ser nula.");
+        }
+        validarNumero(m.getNumeroMesa());
+        if (m.getCapacidad() <= 0) {
+            throw new DAOException("La capacidad de la mesa debe ser mayor a cero.");
+        }
+        if (m.getEstado() == null || m.getEstado().isBlank()) {
+            throw new DAOException("El estado de la mesa es obligatorio.");
+        }
+    }
+
+    private void validarNumero(int numero) throws DAOException {
+        if (numero <= 0) {
+            throw new DAOException("El número de mesa debe ser mayor a cero.");
+        }
     }
 
     private List<Mesa> consultar(String sql, Object... params) throws DAOException {

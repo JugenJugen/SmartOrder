@@ -25,4 +25,8 @@ public class Response implements Serializable {
     public boolean isSuccess() { return success; }
     public String getMessage() { return message; }
     public Object getData() { return data; }    
+
+    public boolean isOk() {
+        throw new UnsupportedOperationException("Not supported yet."); // Generated from nbfs://nbhost/SystemFileSystem/Templates/Classes/Code/GeneratedMethodBody
+    }
 }

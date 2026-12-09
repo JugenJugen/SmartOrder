@@ -22,10 +22,11 @@ public class CategoriaDAO implements CrudDAO<Categoria> {
 
     @Override
     public int insertar(Categoria c) throws DAOException {
+        validarCategoria(c, false);
         String sql = "INSERT INTO categorias (nombre, descripcion, id_estacion) VALUES (?, ?, ?)";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, c.getNombre());
+            ps.setString(1, c.getNombre().trim());
             ps.setString(2, c.getDescripcion());
             ps.setInt(3, ESTACION_POR_DEFECTO);
             ps.executeUpdate();
@@ -42,10 +43,11 @@ public class CategoriaDAO implements CrudDAO<Categoria> {
 
     @Override
     public boolean actualizar(Categoria c) throws DAOException {
+        validarCategoria(c, true);
         String sql = "UPDATE categorias SET nombre = ?, descripcion = ? WHERE id_categoria = ?";
         try (Connection con = ConexionBD.getConexion();
              PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setString(1, c.getNombre());
+            ps.setString(1, c.getNombre().trim());
             ps.setString(2, c.getDescripcion());
             ps.setInt(3, c.getId());
             return ps.executeUpdate() > 0;
@@ -100,6 +102,18 @@ public class CategoriaDAO implements CrudDAO<Categoria> {
             }
         } catch (SQLException e) {
             throw new DAOException("Error al buscar la categoría: " + e.getMessage(), e);
+        }
+    }
+
+    private void validarCategoria(Categoria c, boolean requiereId) throws DAOException {
+        if (c == null) {
+            throw new DAOException("La categoría no puede ser nula.");
+        }
+        if (requiereId && c.getId() <= 0) {
+            throw new DAOException("El ID de la categoría es inválido.");
+        }
+        if (c.getNombre() == null || c.getNombre().isBlank()) {
+            throw new DAOException("El nombre de la categoría es obligatorio.");
         }
     }
 

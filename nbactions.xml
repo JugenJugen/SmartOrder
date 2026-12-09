@@ -15,6 +15,7 @@
                 <exec.appArgs></exec.appArgs>
                 <exec.mainClass>com.mycompany.smartorder.SmartOrder</exec.mainClass>
                 <exec.executable>java</exec.executable>
+                <SMARTORDER_DB_CONTRASENA>SmartOrderSeguro2026</SMARTORDER_DB_CONTRASENA>
             </properties>
         </action>
         <action>

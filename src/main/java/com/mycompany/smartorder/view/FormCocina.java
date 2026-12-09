@@ -8,12 +8,26 @@ package com.mycompany.smartorder.view;
  *
  * @author angel
  */
-import com.mycompany.smartorder.model.*;
+import com.mycompany.smartorder.controller.PedidoClienteController;
+import com.mycompany.smartorder.excepciones.ConexionException;
 import java.awt.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 
 public class FormCocina extends JFrame {
+
+    private static final String ESTADO_RECIBIDO = "Recibido";
+    private static final String ESTADO_PENDIENTE = "Pendiente";
+    private static final String ESTADO_EN_PREPARACION = "En preparación";
+    private static final String ESTADO_LISTO = "Listo";
+    private static final String ESTADO_ENTREGADO = "Entregado";
+    private static final String ESTADO_CANCELADO = "Cancelado";
+
+    private PedidoClienteController controlador;
 
     private JTabbedPane tabEstadosCocina;
     private JTable tablaPendientes, tablaEnPreparacion, tablaListos, tablaEntregados;
@@ -26,6 +40,7 @@ public class FormCocina extends JFrame {
     private static final Color COLOR_NARANJA = new Color(230, 126, 34);
     private static final Color COLOR_VERDE = new Color(46, 204, 113);
     private static final Color COLOR_AZUL = new Color(52, 152, 219);
+    private static final Color COLOR_ROJO = new Color(192, 57, 43);
     private static final Color COLOR_OSCURO = new Color(33, 43, 54);
 
     public FormCocina() {
@@ -37,7 +52,6 @@ public class FormCocina extends JFrame {
         setJMenuBar(crearBarraNavegacion(true));
         getContentPane().setBackground(COLOR_FONDO);
 
-        // --- 1. ENCABEZADO SUPERIOR ---
         JPanel panelTop = new JPanel(new BorderLayout());
         panelTop.setBackground(COLOR_OSCURO);
         panelTop.setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 18));
@@ -50,7 +64,7 @@ public class FormCocina extends JFrame {
         lblTitulo.setForeground(COLOR_BLANCO);
         lblTitulo.setFont(new Font("Arial", Font.BOLD, 18));
 
-        lblResumenCocina = new JLabel("Pedidos registrados: 0");
+        lblResumenCocina = new JLabel("Conectando con servidor...");
         lblResumenCocina.setForeground(new Color(200, 210, 220));
         lblResumenCocina.setFont(new Font("Arial", Font.PLAIN, 12));
 
@@ -70,7 +84,6 @@ public class FormCocina extends JFrame {
         panelTop.add(btnActualizar, BorderLayout.EAST);
         add(panelTop, BorderLayout.NORTH);
 
-        // --- 2. MODELOS Y PESTAÑAS DE ESTADOS ---
         String[] columnas = {"# de Pedido", "Mesa / Tipo", "Detalle de Productos", "Estado"};
 
         modeloPendientes = crearModeloNoEditable(columnas);
@@ -90,15 +103,15 @@ public class FormCocina extends JFrame {
 
         tabEstadosCocina.add(
                 "Pendientes",
-                crearPanelEstado(tablaPendientes, "En preparación", "Marcar En Preparación", COLOR_NARANJA)
+                crearPanelEstado(tablaPendientes, ESTADO_EN_PREPARACION, "Marcar En Preparación", COLOR_NARANJA, true)
         );
         tabEstadosCocina.add(
                 "En Preparación",
-                crearPanelEstado(tablaEnPreparacion, "Listo", "Marcar Listo", COLOR_AZUL)
+                crearPanelEstado(tablaEnPreparacion, ESTADO_LISTO, "Marcar Listo", COLOR_AZUL, true)
         );
         tabEstadosCocina.add(
                 "Listos",
-                crearPanelEstado(tablaListos, "Entregado", "Marcar Entregado", COLOR_VERDE)
+                crearPanelEstado(tablaListos, ESTADO_ENTREGADO, "Marcar Entregado", COLOR_VERDE, false)
         );
 
         JPanel panelEntregados = new JPanel(new BorderLayout());
@@ -107,11 +120,31 @@ public class FormCocina extends JFrame {
         panelEntregados.add(new JScrollPane(tablaEntregados), BorderLayout.CENTER);
         tabEstadosCocina.add("Entregados", panelEntregados);
 
-        tabEstadosCocina.addChangeListener(e -> cargarPedidosEnTablas());
-
         add(tabEstadosCocina, BorderLayout.CENTER);
 
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                cerrarConexion();
+            }
+        });
+
         cargarPedidosEnTablas();
+    }
+
+    private synchronized PedidoClienteController obtenerControlador() throws ConexionException {
+        if (controlador == null) {
+            controlador = new PedidoClienteController("localhost", 5555, "COCINA", 1);
+            controlador.setOnEvento(ev -> SwingUtilities.invokeLater(this::cargarPedidosEnTablas));
+        }
+        return controlador;
+    }
+
+    private synchronized void cerrarConexion() {
+        if (controlador != null) {
+            controlador.cerrar();
+            controlador = null;
+        }
     }
 
     private JMenuBar crearBarraNavegacion(boolean esCocina) {
@@ -124,6 +157,7 @@ public class FormCocina extends JFrame {
 
         itemCliente.addActionListener(e -> {
             if (esCocina) {
+                cerrarConexion();
                 FormClientePedido cliente = new FormClientePedido();
                 cliente.setVisible(true);
                 cliente.toFront();
@@ -145,7 +179,6 @@ public class FormCocina extends JFrame {
             FormAdmin admin = new FormAdmin();
             admin.setVisible(true);
             admin.toFront();
-            dispose();
         });
 
         itemCliente.setEnabled(esCocina);
@@ -178,7 +211,7 @@ public class FormCocina extends JFrame {
         };
     }
 
-    private JPanel crearPanelEstado(JTable tabla, String siguienteEstado, String textoBoton, Color colorBoton) {
+    private JPanel crearPanelEstado(JTable tabla, String siguienteEstado, String textoBoton, Color colorBoton, boolean permitirCancelar) {
         JPanel panel = new JPanel(new BorderLayout(0, 10));
         panel.setBackground(COLOR_BLANCO);
         panel.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -187,6 +220,20 @@ public class FormCocina extends JFrame {
         scroll.getViewport().setBackground(COLOR_BLANCO);
         panel.add(scroll, BorderLayout.CENTER);
 
+        JPanel panelSur = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        panelSur.setBackground(COLOR_BLANCO);
+
+        if (permitirCancelar) {
+            JButton btnCancelar = new JButton("Cancelar Pedido");
+            btnCancelar.setBackground(COLOR_ROJO);
+            btnCancelar.setForeground(COLOR_BLANCO);
+            btnCancelar.setFont(new Font("Arial", Font.BOLD, 12));
+            btnCancelar.setFocusPainted(false);
+            btnCancelar.setPreferredSize(new Dimension(150, 35));
+            btnCancelar.addActionListener(e -> avanzarEstadoPedido(tabla, ESTADO_CANCELADO));
+            panelSur.add(btnCancelar);
+        }
+
         JButton btnAvanzar = new JButton(textoBoton);
         btnAvanzar.setBackground(colorBoton);
         btnAvanzar.setForeground(COLOR_BLANCO);
@@ -194,10 +241,8 @@ public class FormCocina extends JFrame {
         btnAvanzar.setFocusPainted(false);
         btnAvanzar.setPreferredSize(new Dimension(190, 35));
         btnAvanzar.addActionListener(e -> avanzarEstadoPedido(tabla, siguienteEstado));
-
-        JPanel panelSur = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        panelSur.setBackground(COLOR_BLANCO);
         panelSur.add(btnAvanzar);
+
         panel.add(panelSur, BorderLayout.SOUTH);
 
         return panel;
@@ -217,14 +262,34 @@ public class FormCocina extends JFrame {
 
         int idPedido = Integer.parseInt(tabla.getValueAt(fila, 0).toString());
 
-        for (Pedido p : GestorPedidos.getPedidos()) {
-            if (p.getId() == idPedido) {
-                p.setEstado(siguienteEstado);
-                break;
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                obtenerControlador().actualizarEstado(idPedido, siguienteEstado);
+                return null;
             }
-        }
 
-        cargarPedidosEnTablas();
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    FormAuditoriaLogs.registrarEvento(
+                            "COCINA",
+                            "Cocina",
+                            "Pedido #" + idPedido + " cambió a estado: " + siguienteEstado
+                    );
+                    cargarPedidosEnTablas();
+                } catch (Exception ex) {
+                    Throwable causa = (ex.getCause() != null) ? ex.getCause() : ex;
+                    JOptionPane.showMessageDialog(
+                            FormCocina.this,
+                            "Error al actualizar el estado vía servidor:\n" + causa.getMessage(),
+                            "Error",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                }
+            }
+        }.execute();
     }
 
     public void cargarPedidosEnTablas() {
@@ -233,64 +298,117 @@ public class FormCocina extends JFrame {
             return;
         }
 
-        modeloPendientes.setRowCount(0);
-        modeloEnPreparacion.setRowCount(0);
-        modeloListos.setRowCount(0);
-        modeloEntregados.setRowCount(0);
+        new SwingWorker<List<?>, Void>() {
+            @Override
+            protected List<?> doInBackground() throws Exception {
+                return obtenerControlador().listarPedidos();
+            }
 
-        for (Pedido p : GestorPedidos.getPedidos()) {
-            StringBuilder detalleTexto = new StringBuilder();
-            for (DetallePedido det : p.getDetalles()) {
-                String nombreProd = (det.getProducto() != null && det.getProducto().getNombre() != null)
-                        ? det.getProducto().getNombre()
-                        : "Producto";
+            @Override
+            protected void done() {
+                List pedidos = new ArrayList();
+                boolean falloSrv = false;
+                String mensajeError = "";
 
-                detalleTexto.append(det.getCantidad()).append("x ").append(nombreProd);
-                if (det.getObservacion() != null && !det.getObservacion().isBlank()) {
-                    detalleTexto.append(" [").append(det.getObservacion()).append("]");
+                try {
+                    Object raw = get();
+                    if (raw instanceof List) {
+                        for (Object item : (List) raw) {
+                            if (item instanceof Map) {
+                                pedidos.add(item);
+                            }
+                        }
+                    }
+                } catch (Exception ex) {
+                    falloSrv = true;
+                    Throwable causa = (ex.getCause() != null) ? ex.getCause() : ex;
+                    mensajeError = (causa.getMessage() != null) ? causa.getMessage() : ex.getMessage();
                 }
-                detalleTexto.append(" | ");
+
+                modeloPendientes.setRowCount(0);
+                modeloEnPreparacion.setRowCount(0);
+                modeloListos.setRowCount(0);
+                modeloEntregados.setRowCount(0);
+
+                for (Object obj : pedidos) {
+                    if (!(obj instanceof Map)) {
+                        continue;
+                    }
+                    Map p = (Map) obj;
+                    int id = (p.get("id") instanceof Number) ? ((Number) p.get("id")).intValue() : 0;
+                    String estado = p.get("estado") != null ? String.valueOf(p.get("estado")).trim() : ESTADO_RECIBIDO;
+                    String tipoPedido = p.get("tipoPedido") != null && !String.valueOf(p.get("tipoPedido")).isBlank()
+                            ? String.valueOf(p.get("tipoPedido")).trim()
+                            : "Local";
+
+                    Object mesaObj = p.get("mesa");
+                    int numMesa = (mesaObj instanceof Number) ? ((Number) mesaObj).intValue() : 0;
+                    String textoMesa = (numMesa > 0)
+                            ? "Mesa #" + String.format("%02d", numMesa) + " (" + tipoPedido + ")"
+                            : "Sin mesa (" + tipoPedido + ")";
+
+                    String textoDetalle = construirDetalle(p);
+
+                    Object[] fila = {id, textoMesa, textoDetalle, estado};
+
+                    if (ESTADO_RECIBIDO.equalsIgnoreCase(estado) || ESTADO_PENDIENTE.equalsIgnoreCase(estado)) {
+                        modeloPendientes.addRow(fila);
+                    } else if ("En preparación".equalsIgnoreCase(estado) || "En preparacion".equalsIgnoreCase(estado)) {
+                        modeloEnPreparacion.addRow(fila);
+                    } else if (ESTADO_LISTO.equalsIgnoreCase(estado)) {
+                        modeloListos.addRow(fila);
+                    } else if (ESTADO_ENTREGADO.equalsIgnoreCase(estado)) {
+                        modeloEntregados.addRow(fila);
+                    }
+                }
+
+                if (lblResumenCocina != null) {
+                    if (falloSrv) {
+                        lblResumenCocina.setText("Error al consultar servidor: " + mensajeError);
+                    } else {
+                        lblResumenCocina.setText("Pedidos registrados: " + pedidos.size());
+                    }
+                }
             }
+        }.execute();
+    }
 
-            String textoDetalle = detalleTexto.length() > 3
-                    ? detalleTexto.substring(0, detalleTexto.length() - 3)
-                    : "";
+    private String construirDetalle(Map pedido) {
+        Object itemsObj = pedido.get("items");
+        if (!(itemsObj instanceof List)) {
+            itemsObj = pedido.get("detalles");
+        }
 
-            String tipoPedido = (p.getTipoPedido() != null && !p.getTipoPedido().isBlank())
-                    ? p.getTipoPedido().trim()
-                    : "Local";
+        StringBuilder sb = new StringBuilder();
+        if (itemsObj instanceof List) {
+            for (Object item : (List) itemsObj) {
+                if (item instanceof Map) {
+                    Map m = (Map) item;
+                    Object prodObj = m.get("producto") != null ? m.get("producto") : m.get("nombre");
+                    String nombreProd = prodObj != null ? String.valueOf(prodObj) : "Producto";
+                    int cantidad = (m.get("cantidad") instanceof Number) ? ((Number) m.get("cantidad")).intValue() : 1;
+                    String obs = m.get("observacion") != null ? String.valueOf(m.get("observacion")).trim() : "";
 
-            String textoMesa = (p.getMesa() != null)
-                    ? "Mesa #" + String.format("%02d", p.getMesa().getNumeroMesa()) + " (" + tipoPedido + ")"
-                    : "Sin mesa (" + tipoPedido + ")";
-
-            Object[] fila = {
-                p.getId(),
-                textoMesa,
-                textoDetalle,
-                p.getEstado()
-            };
-
-            String estado = (p.getEstado() != null) ? p.getEstado().trim() : "Recibido";
-            if ("Recibido".equalsIgnoreCase(estado) || "Pendiente".equalsIgnoreCase(estado)) {
-                modeloPendientes.addRow(fila);
-            } else if ("En preparación".equalsIgnoreCase(estado) || "En preparacion".equalsIgnoreCase(estado)) {
-                modeloEnPreparacion.addRow(fila);
-            } else if ("Listo".equalsIgnoreCase(estado)) {
-                modeloListos.addRow(fila);
-            } else if ("Entregado".equalsIgnoreCase(estado)) {
-                modeloEntregados.addRow(fila);
+                    sb.append(cantidad).append("x ").append(nombreProd);
+                    if (!obs.isBlank()) {
+                        sb.append(" [").append(obs).append("]");
+                    }
+                    sb.append(" | ");
+                }
             }
         }
 
-        if (lblResumenCocina != null) {
-            lblResumenCocina.setText("Pedidos registrados: " + GestorPedidos.getPedidos().size());
+        String detalle = sb.length() > 3 ? sb.substring(0, sb.length() - 3) : "";
+        Object obsGeneral = pedido.get("observacion");
+        if (obsGeneral != null && !String.valueOf(obsGeneral).isBlank()) {
+            detalle = detalle.isEmpty()
+                    ? "Obs: " + String.valueOf(obsGeneral).trim()
+                    : detalle + " (" + String.valueOf(obsGeneral).trim() + ")";
         }
+        return detalle;
     }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            new FormCocina().setVisible(true);
-        });
+        SwingUtilities.invokeLater(() -> new FormCocina().setVisible(true));
     }
 }
