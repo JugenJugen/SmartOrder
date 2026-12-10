@@ -18,7 +18,7 @@ import java.io.*;
 import java.net.Socket;
 import java.util.*;
 import java.util.logging.Level;
-import java.util.logging.Logger;;
+import java.util.logging.Logger;
 
 
 public class ManejadorCliente implements Runnable {
@@ -31,6 +31,7 @@ public class ManejadorCliente implements Runnable {
     private final UsuarioDAO usuarios;
     private String tipoPunto;
     private int numeroPunto;
+    private Integer idUsuario;
     private final Map<String, Response> confirmados = new LinkedHashMap<>();
 
     public ManejadorCliente(Socket socket, PedidoDAO pedidos, MesaDAO mesas) {
@@ -78,7 +79,11 @@ public class ManejadorCliente implements Runnable {
             // Desconexión normal
         } catch (IOException | ClassNotFoundException e) {
             LOG.log(Level.WARNING, "Conexión cerrada: " + identidad());
+            Auditoria.advertencia("Servidor", "Conexión interrumpida (" + e.getClass().getSimpleName() + "): " + identidad());
         } finally {
+            if (tipoPunto != null) {
+                Auditoria.info("Servidor", "Desconectado: " + identidad());
+            }
             System.out.println(Thread.currentThread().getName() + " - Desconectado: " + identidad());
         }
     }
@@ -107,6 +112,7 @@ public class ManejadorCliente implements Runnable {
                     tipoPunto = tipo;
                     numeroPunto = numero;
                     System.out.println(Thread.currentThread().getName() + " - Conectado: " + identidad());
+                    Auditoria.info("Servidor", "Conectado: " + identidad());
                     return new Response(id, true, "Conectado como " + identidad(), null);
 
                 case "obtenerMesas":
@@ -169,15 +175,22 @@ public class ManejadorCliente implements Runnable {
                     return eliminarMesa(id, p);
 
                 default:
+                    Auditoria.advertencia("Servidor", "Acción desconocida '" + req.getAction() + "' desde " + identidad());
                     return new Response(id, false, "Acción no permitida", null);
             }
         } catch (IllegalArgumentException e) {
+            Auditoria.registrar(Auditoria.ADVERTENCIA, "Servidor",
+                    req.getAction() + " rechazado (" + identidad() + "): " + e.getMessage(), idUsuario);
             return new Response(id, false, e.getMessage(), null);
         } catch (DAOException e) {
             LOG.log(Level.WARNING, "DAO: " + identidad(), e);
+            Auditoria.registrar(Auditoria.ERROR, "Servidor",
+                    req.getAction() + " falló (" + identidad() + "): " + e.getMessage(), idUsuario);
             return new Response(id, false, "No se pudo completar la operación. Revise el pedido y la conexión a BD.", null);
         } catch (RuntimeException e) {
             LOG.log(Level.SEVERE, "Error inesperado", e);
+            Auditoria.registrar(Auditoria.ERROR, "Servidor", "Error inesperado en " + req.getAction()
+                    + " (" + identidad() + "): " + e, idUsuario);
             return new Response(id, false, "Error interno del servidor", null);
         }
     }
@@ -188,8 +201,13 @@ public class ManejadorCliente implements Runnable {
 
         Usuario autenticado = usuarios.autenticar(usuarioInput, contrasenaInput);
         if (autenticado == null) {
+            // Se registra el usuario intentado, nunca la contraseña.
+            Auditoria.advertencia("Login", "Intento fallido para: " + usuarioInput);
             return new Response(id, false, "Credenciales incorrectas o usuario inactivo.", null);
         }
+        idUsuario = autenticado.getId();
+        Auditoria.registrar(Auditoria.INFO, "Login", "Acceso concedido: " + autenticado.getNombre()
+                + " (" + autenticado.getRol() + ")", idUsuario);
 
         Map<String, Object> datos = new HashMap<>();
         datos.put("id", autenticado.getId());
@@ -267,6 +285,8 @@ public class ManejadorCliente implements Runnable {
         }
         confirmados.put(id, respuesta);
         System.out.println(Thread.currentThread().getName() + " - Pedido #" + nuevoId + " confirmado: " + identidad());
+        Auditoria.info("Pedidos", "Pedido #" + nuevoId + " recibido desde " + identidad()
+                + " (" + items.size() + " productos)");
         return respuesta;
     }
 
@@ -303,6 +323,8 @@ public class ManejadorCliente implements Runnable {
         if (!ok) {
             return new Response(id, false, "No se encontró el pedido #" + pedidoId, null);
         }
+        Auditoria.registrar(Auditoria.INFO, "Cocina", "Pedido #" + pedidoId + " -> " + nuevoEstado
+                + " (" + identidad() + ")", idUsuario);
         return new Response(id, true, "Estado actualizado", null);
     }
 
@@ -335,6 +357,7 @@ public class ManejadorCliente implements Runnable {
         Producto prod = new Producto(nombre, descripcion, precio, disponible, stock);
         prod.setCategoria(new Categoria(categoria));
         productos.insertar(prod);
+        Auditoria.registrar(Auditoria.INFO, "Administracion", "Producto creado: " + nombre, idUsuario);
         return new Response(id, true, "Producto creado", null);
     }
 
@@ -351,12 +374,14 @@ public class ManejadorCliente implements Runnable {
         prod.setId(prodId);
         prod.setCategoria(new Categoria(categoria));
         productos.actualizar(prod);
+        Auditoria.registrar(Auditoria.INFO, "Administracion", "Producto #" + prodId + " actualizado", idUsuario);
         return new Response(id, true, "Producto actualizado", null);
     }
 
     private Response eliminarProducto(String id, Map<String, Object> p) throws DAOException {
         int prodId = enteroPositivo(p.get("id"));
         boolean ok = productos.eliminar(prodId);
+        Auditoria.registrar(Auditoria.INFO, "Administracion", "Producto #" + prodId + " eliminado" + (ok ? "" : " (no existía)"), idUsuario);
         return new Response(id, true, "Producto eliminado", ok);
     }
 
@@ -385,12 +410,14 @@ public class ManejadorCliente implements Runnable {
 
         Usuario nuevo = new Usuario(usrId, nombre, correo, contrasena, rol, activo);
         usuarios.insertar(nuevo);
+        Auditoria.registrar(Auditoria.INFO, "Administracion", "Usuario registrado: " + correo + " (" + rol + ")", idUsuario);
         return new Response(id, true, "Usuario registrado", null);
     }
 
     private Response eliminarUsuario(String id, Map<String, Object> p) throws DAOException {
         int usrId = enteroPositivo(p.get("id"));
         boolean ok = usuarios.eliminar(usrId);
+        Auditoria.registrar(Auditoria.INFO, "Administracion", "Usuario #" + usrId + " desactivado/eliminado" + (ok ? "" : " (no existía)"), idUsuario);
         return new Response(id, true, "Usuario actualizado", ok);
     }
 
@@ -401,12 +428,14 @@ public class ManejadorCliente implements Runnable {
 
         Mesa m = new Mesa(numero, capacidad, estado);
         mesas.insertar(m);
+        Auditoria.registrar(Auditoria.INFO, "Administracion", "Mesa " + numero + " registrada", idUsuario);
         return new Response(id, true, "Mesa registrada", null);
     }
 
     private Response eliminarMesa(String id, Map<String, Object> p) throws DAOException {
         int numero = enteroPositivo(p.get("numero"));
         boolean ok = mesas.eliminar(numero);
+        Auditoria.registrar(Auditoria.INFO, "Administracion", "Mesa " + numero + " eliminada" + (ok ? "" : " (no existía)"), idUsuario);
         return new Response(id, true, "Mesa eliminada", ok);
     }
 

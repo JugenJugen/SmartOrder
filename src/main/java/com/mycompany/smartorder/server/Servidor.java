@@ -1,6 +1,7 @@
 package com.mycompany.smartorder.server;
 
 import com.mycompany.smartorder.dao.ConexionBD;
+import com.mycompany.smartorder.dao.LogDAO;
 import com.mycompany.smartorder.dao.MesaDAO;
 import com.mycompany.smartorder.dao.PedidoDAO;
 import java.io.IOException;
@@ -17,18 +18,31 @@ import java.util.concurrent.TimeUnit;
 /** Servidor concurrente SmartOrder. Uso académico local. */
 public class Servidor {
     public static final int PUERTO = 5555;
+    public static final String ARCHIVO_LOG = "logs/smartorder_servidor.log";
 
     public static void main(String[] args) {
         if (!ConexionBD.probarConexion()) {
-            System.err.println("SQL Server no disponible. Revise db.properties.");
+            System.err.println("Base de datos no disponible. Revise db.properties.");
+            // Sin BD solo queda el archivo.
+            Auditoria.iniciar(ARCHIVO_LOG, null);
+            Auditoria.error("Servidor", "Arranque cancelado: no hay conexión con la base de datos");
+            Auditoria.detener();
             return;
         }
+        // Auditoría: archivo logs/smartorder_servidor.log + tabla logs_sistema.
+        Auditoria.iniciar(ARCHIVO_LOG, new LogDAO());
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            Auditoria.info("Servidor", "Servidor detenido");
+            Auditoria.detener();
+        }, "apagado"));
         // Solo localhost: no exponer la serialización Java a Internet.
         try (ServerSocket servidor = new ServerSocket(PUERTO, 50,
                 InetAddress.getByName("127.0.0.1"))) {
+            Auditoria.info("Servidor", "Servidor iniciado en puerto " + PUERTO);
             escuchar(servidor, new PedidoDAO(), new MesaDAO());
         } catch (IOException e) {
             System.err.println("Error del servidor: " + e.getMessage());
+            Auditoria.error("Servidor", "Error de E/S del servidor: " + e.getMessage());
         }
     }
 
@@ -46,6 +60,7 @@ public class Servidor {
                 } catch (RejectedExecutionException e) {
                     cliente.close();
                     System.err.println("Servidor ocupado: conexión rechazada");
+                    Auditoria.advertencia("Servidor", "Conexión rechazada: servidor lleno");
                 }
             }
         } finally {

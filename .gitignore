@@ -2,3 +2,6 @@
 /nbproject/
 
 src/main/resources/db.local.properties
+
+# Log generado por el servidor
+/logs/
