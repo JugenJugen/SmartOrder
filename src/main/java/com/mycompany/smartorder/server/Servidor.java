@@ -48,6 +48,11 @@ public class Servidor {
 
     static void escuchar(ServerSocket servidor, PedidoDAO pedidos, MesaDAO mesas)
             throws IOException {
+        escuchar(servidor, pedidos, mesas, new RegistroConexiones());
+    }
+
+    static void escuchar(ServerSocket servidor, PedidoDAO pedidos, MesaDAO mesas,
+            RegistroConexiones conexiones) throws IOException {
         // Hasta 20 sesiones; cada conexión recibe su propia tarea Runnable.
         ExecutorService pool = new ThreadPoolExecutor(0, 20, 60, TimeUnit.SECONDS,
                 new SynchronousQueue<>(), Executors.defaultThreadFactory());
@@ -55,15 +60,18 @@ public class Servidor {
         try {
             while (!servidor.isClosed()) {
                 Socket cliente = servidor.accept();
+                conexiones.registrar(cliente);
                 try {
-                    pool.execute(new ManejadorCliente(cliente, pedidos, mesas));
+                    pool.execute(new ManejadorCliente(cliente, pedidos, mesas, conexiones));
                 } catch (RejectedExecutionException e) {
+                    conexiones.eliminar(cliente);
                     cliente.close();
                     System.err.println("Servidor ocupado: conexión rechazada");
                     Auditoria.advertencia("Servidor", "Conexión rechazada: servidor lleno");
                 }
             }
         } finally {
+            conexiones.cerrarTodas();
             pool.shutdownNow();
         }
     }

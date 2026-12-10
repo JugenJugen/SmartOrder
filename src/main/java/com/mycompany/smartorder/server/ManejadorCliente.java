@@ -29,6 +29,7 @@ public class ManejadorCliente implements Runnable {
     private final MesaDAO mesas;
     private final ProductoDAO productos;
     private final UsuarioDAO usuarios;
+    private final RegistroConexiones conexiones;
     private String tipoPunto;
     private int numeroPunto;
     private Integer idUsuario;
@@ -38,16 +39,26 @@ public class ManejadorCliente implements Runnable {
         this(socket, pedidos, mesas, new ProductoDAO(), new UsuarioDAO());
     }
 
+    ManejadorCliente(Socket socket, PedidoDAO pedidos, MesaDAO mesas, RegistroConexiones conexiones) {
+        this(socket, pedidos, mesas, new ProductoDAO(), new UsuarioDAO(), conexiones);
+    }
+
     public ManejadorCliente(Socket socket, PedidoDAO pedidos, MesaDAO mesas, UsuarioDAO usuarios) {
         this(socket, pedidos, mesas, new ProductoDAO(), usuarios);
     }
 
     public ManejadorCliente(Socket socket, PedidoDAO pedidos, MesaDAO mesas, ProductoDAO productos, UsuarioDAO usuarios) {
+        this(socket, pedidos, mesas, productos, usuarios, null);
+    }
+
+    private ManejadorCliente(Socket socket, PedidoDAO pedidos, MesaDAO mesas, ProductoDAO productos,
+            UsuarioDAO usuarios, RegistroConexiones conexiones) {
         this.socket = socket;
         this.pedidos = pedidos;
         this.mesas = mesas;
         this.productos = productos;
         this.usuarios = usuarios;
+        this.conexiones = conexiones;
     }
 
     @Override
@@ -81,6 +92,10 @@ public class ManejadorCliente implements Runnable {
             LOG.log(Level.WARNING, "Conexión cerrada: " + identidad());
             Auditoria.advertencia("Servidor", "Conexión interrumpida (" + e.getClass().getSimpleName() + "): " + identidad());
         } finally {
+            if (conexiones != null) {
+                conexiones.eliminar(socket);
+                System.out.println("Conexiones activas (aprox.): " + conexiones.cantidadActivas());
+            }
             if (tipoPunto != null) {
                 Auditoria.info("Servidor", "Desconectado: " + identidad());
             }
@@ -111,6 +126,10 @@ public class ManejadorCliente implements Runnable {
                     }
                     tipoPunto = tipo;
                     numeroPunto = numero;
+                    if (conexiones != null) {
+                        conexiones.identificar(socket, identidad());
+                        System.out.println("Conexiones activas (aprox.): " + conexiones.cantidadActivas());
+                    }
                     System.out.println(Thread.currentThread().getName() + " - Conectado: " + identidad());
                     Auditoria.info("Servidor", "Conectado: " + identidad());
                     return new Response(id, true, "Conectado como " + identidad(), null);
