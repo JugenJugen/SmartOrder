@@ -33,6 +33,8 @@ public class ManejadorCliente implements Runnable {
     private String tipoPunto;
     private int numeroPunto;
     private Integer idUsuario;
+    private String rolSesion;
+    private static final String ROL_ADMIN = "Administrador";
     private final Map<String, Response> confirmados = new LinkedHashMap<>();
 
     public ManejadorCliente(Socket socket, PedidoDAO pedidos, MesaDAO mesas) {
@@ -121,7 +123,7 @@ public class ManejadorCliente implements Runnable {
                     String tipo = texto(p.get("tipo")).toUpperCase(Locale.ROOT);
                     int numero = enteroPositivo(p.get("numero"));
                     if (!tipo.equals("MESA") && !tipo.equals("BARRA") && !tipo.equals("COCINA")
-                            && !tipo.equals("SEGUIMIENTO") && !tipo.equals("ADMIN")) {
+                            && !tipo.equals("SEGUIMIENTO")) {
                         throw new IllegalArgumentException("Tipo de punto inválido");
                     }
                     tipoPunto = tipo;
@@ -162,35 +164,35 @@ public class ManejadorCliente implements Runnable {
                     return listarProductosCategoria(id, p);
 
                 case "crearProducto":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return crearProducto(id, p);
 
                 case "actualizarProducto":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return actualizarProducto(id, p);
 
                 case "eliminarProducto":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return eliminarProducto(id, p);
 
                 case "listarUsuarios":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return listarUsuarios(id);
 
                 case "crearUsuario":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return crearUsuario(id, p);
 
                 case "eliminarUsuario":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return eliminarUsuario(id, p);
 
                 case "crearMesa":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return crearMesa(id, p);
 
                 case "eliminarMesa":
-                    exigirConexion();
+                    exigirRol(ROL_ADMIN);
                     return eliminarMesa(id, p);
 
                 default:
@@ -225,6 +227,7 @@ public class ManejadorCliente implements Runnable {
             return new Response(id, false, "Credenciales incorrectas o usuario inactivo.", null);
         }
         idUsuario = autenticado.getId();
+        rolSesion = autenticado.getRol();
         Auditoria.registrar(Auditoria.INFO, "Login", "Acceso concedido: " + autenticado.getNombre()
                 + " (" + autenticado.getRol() + ")", idUsuario);
 
@@ -458,9 +461,21 @@ public class ManejadorCliente implements Runnable {
         return new Response(id, true, "Mesa eliminada", ok);
     }
 
+    /** Solo permite la acción si la sesión inició con login y tiene el rol indicado. */
+    private void exigirRol(String rolRequerido) {
+        if (rolSesion == null) {
+            throw new IllegalArgumentException("Inicie sesión primero");
+        }
+        if (!rolRequerido.equals(rolSesion)) {
+            Auditoria.advertencia("Seguridad", "Acceso denegado a sesión con rol " + rolSesion + " (" + identidad() + ")");
+            throw new IllegalArgumentException("No tiene permiso para esta acción");
+        }
+    }
+
+    /** Acepta una sesión identificada como punto (mesa, barra, cocina) o una sesión con login válido. */
     private void exigirConexion() {
-        if (tipoPunto == null) {
-            throw new IllegalArgumentException("Identifique el punto primero");
+        if (tipoPunto == null && rolSesion == null) {
+            throw new IllegalArgumentException("Identifique el punto o inicie sesión primero");
         }
     }
 
