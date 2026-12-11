@@ -9,6 +9,7 @@ package com.mycompany.smartorder.view;
  * @author angel
  */
 import com.mycompany.smartorder.controller.AdminController;
+import com.mycompany.smartorder.client.SesionActual;
 import com.mycompany.smartorder.excepciones.ConexionException;
 import com.mycompany.smartorder.excepciones.ValidacionException;
 import com.mycompany.smartorder.model.Categoria;
@@ -99,7 +100,10 @@ public class FormAdmin extends JFrame {
 
     private synchronized AdminController obtenerControlador() throws ConexionException {
         if (adminController == null) {
-            adminController = new AdminController();
+            if (!SesionActual.activa()) {
+                throw new ConexionException("Inicie sesión como administrador.");
+            }
+            adminController = new AdminController(SesionActual.usuario(), SesionActual.contrasena());
         }
         return adminController;
     }

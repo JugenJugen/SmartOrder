@@ -9,6 +9,7 @@ package com.mycompany.smartorder.view;
  * @author angel
  */
 import com.mycompany.smartorder.controller.LoginController;
+import com.mycompany.smartorder.client.SesionActual;
 import com.mycompany.smartorder.excepciones.ConexionException;
 import com.mycompany.smartorder.model.Usuario;
 import java.awt.*;
@@ -137,6 +138,7 @@ public class FormLogin extends JFrame {
                     if (resultado != null && resultado.isOk() && resultado.getUsuario() != null) {
                         Usuario autenticado = resultado.getUsuario();
                         FormAuditoriaLogs.registrarEvento("INFO", "Login", "Acceso vía servidor: " + autenticado.getNombre());
+                        SesionActual.iniciar(usuario, password);
                         abrirVistaPorRol(autenticado.getRol(), "Bienvenido/a " + autenticado.getNombre() + ".");
                     } else {
                         String msg = (resultado != null && resultado.getMensaje() != null)

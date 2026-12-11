@@ -21,19 +21,27 @@ public class AdminController {
 
     private final ClientConnector conexion;
 
-    public AdminController() throws ConexionException {
-        this("localhost", 5555);
+    public AdminController(String usuario, String contrasena) throws ConexionException {
+        this("localhost", 5555, usuario, contrasena);
     }
 
-    public AdminController(String host, int puerto) throws ConexionException {
+    public AdminController(String host, int puerto, String usuario, String contrasena) throws ConexionException {
+        if (usuario == null || contrasena == null) {
+            throw new ConexionException("Debe iniciar sesión como administrador.");
+        }
         this.conexion = new ClientConnector(host, puerto);
         Map<String, Object> payload = new HashMap<>();
-        payload.put("tipo", "ADMIN");
-        payload.put("numero", 1);
-        Response res = conexion.enviar("conectar", payload);
+        payload.put("usuario", usuario);
+        payload.put("contrasena", contrasena);
+        Response res = conexion.enviar("login", payload);
         if (!res.isSuccess()) {
             conexion.cerrar();
             throw new ConexionException(res.getMessage());
+        }
+        boolean esAdmin = res.getData() instanceof Map<?, ?> datos && "Administrador".equals(datos.get("rol"));
+        if (!esAdmin) {
+            conexion.cerrar();
+            throw new ConexionException("Esta cuenta no tiene permiso de administrador.");
         }
     }
 
